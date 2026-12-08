@@ -6,8 +6,7 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "@cloudflare/workers-types", "node"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["src", "tests", "api", "scripts", "vite.config.ts"]
 }

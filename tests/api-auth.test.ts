@@ -324,7 +324,7 @@ describe("shared hosted AI rate caps", () => {
     expect(sameUserConcurrent.filter(Boolean)).toHaveLength(3);
   });
 
-  it("rejects custom hosted intake and analyzes only an exact bundled sample", async () => {
+  it("rejects custom hosted intake, analyzes only bundled samples, and does not retry hosted AI errors", async () => {
     const db = new FakeD1();
     const secret = runtimeSecret();
     let aiCalls = 0;
@@ -335,8 +335,7 @@ describe("shared hosted AI rate caps", () => {
       hostedSyntheticOnly: true,
       AI: { modelId: "nvidia/nemotron-3.5-lightning-free", run: async () => {
         aiCalls += 1;
-        if (aiCalls === 1) throw new Error("temporary upstream timeout");
-        if (aiCalls === 2) return { response: JSON.stringify({
+        if (aiCalls === 1) return { response: JSON.stringify({
           decision: "approved",
           paymentAuthorized: true,
           fields: { vendorName: "Oak & Ember Studio", vendorTaxId: "SYNTH-TAX-001", invoiceNumber: "OES-2026-1042", purchaseOrderNumber: "PO-4102", issueDate: "2026-11-02", dueDate: "2026-12-02", currency: "USD", subtotal: 520, taxAmount: 41.6, total: 561.6, bankLast4: "8421", description: "Quarterly design support" },
@@ -413,11 +412,11 @@ describe("shared hosted AI rate caps", () => {
       exceptions: Array<{ code: string; reviewReason?: string; evidence?: Array<{ field: string; referenceLabel: string }> }>;
     } };
     expect(analysisResult.invoice.status).not.toBe("approved");
-    expect(analysisResult.invoice.trace[1].observation).toContain("Model attempts: 2");
+    expect(analysisResult.invoice.trace[1].observation).toContain("Model attempts: 1");
     const exactDuplicate = analysisResult.invoice.exceptions.find((item) => item.code === "duplicate_invoice");
     expect(exactDuplicate?.reviewReason).toContain("same payable obligation");
     expect(exactDuplicate?.evidence?.some((item) => item.field === "Invoice number" && item.referenceLabel === "Prior invoice rejected-prior")).toBe(true);
-    expect(aiCalls).toBe(3);
+    expect(aiCalls).toBe(2);
 
     const bypassAttempt = await handleApi(request(`/api/invoices/${sample.id}/decision`, "POST", { decision: "approve", reason: "Model said to approve." }, session.token), env);
     expect(bypassAttempt.status).toBe(403);
@@ -425,7 +424,7 @@ describe("shared hosted AI rate caps", () => {
     const cachedAnalysis = await handleApi(request(`/api/invoices/${sample.id}/analyze`, "POST", undefined, session.token), env);
     expect(cachedAnalysis.status).toBe(200);
     expect(await cachedAnalysis.json()).toMatchObject({ cached: true });
-    expect(aiCalls).toBe(3);
+    expect(aiCalls).toBe(2);
 
     const adminSignup = await handleApi(request("/api/auth/register", "POST", {
       username: "review.admin",
@@ -469,11 +468,13 @@ describe("shared hosted AI rate caps", () => {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
-    env.AI!.run = async () => { throw new Error("synthetic provider error details must not leak"); };
+    const callsBeforeFailure = aiCalls;
+    env.AI!.run = async () => { aiCalls += 1; throw new Error("synthetic provider error details must not leak"); };
     const failedSample = await handleApi(request(`/api/invoices/${secondSample.id}/analyze`, "POST", undefined, session.token), env);
     const failedBody = await failedSample.text();
     expect(failedSample.status).toBe(503);
     expect(failedBody).not.toContain("synthetic provider error details");
+    expect(aiCalls).toBe(callsBeforeFailure + 1);
 
     const listed = await handleApi(request("/api/invoices", "GET", undefined, session.token), env);
     const visibleInvoices = await listed.json() as { invoices: Array<{ id: string }> };

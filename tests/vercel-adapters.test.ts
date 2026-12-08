@@ -127,6 +127,35 @@ describe("Vercel runtime configuration and failures", () => {
     expect(health.hostedSyntheticOnly).toBe(true);
   });
 
+  it("uses Vercel's per-request OIDC header without requiring a stored token", async () => {
+    const token = throwawayToken();
+    let receivedToken = "";
+    const factories: VercelRuntimeFactories = {
+      createDatabase: () => ({ prepare: () => ({ bind() { return this; }, first: async () => null, all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 0 } }) }) }),
+      createAi: (value) => {
+        receivedToken = value;
+        return { modelId: VERCEL_MODEL_ID, run: async () => ({ response: "synthetic" }) };
+      },
+    };
+    const request = new Request("https://ledgerflow.test/api/handler?__api_path=health", { headers: { "x-vercel-oidc-token": token } });
+    const response = await handleVercelRequest(request, { DATABASE_URL: databaseUrl }, factories);
+    const health = await response.json() as Record<string, unknown>;
+    expect(response.status).toBe(200);
+    expect(receivedToken).toBe(token);
+    expect(health.aiConfigured).toBe(true);
+  });
+
+  it("dispatches nested auth routes through the Vercel rewrite handler", async () => {
+    const request = new Request("https://ledgerflow.test/api/handler?__api_path=auth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "route-smoke", password: "synthetic-test-password" }),
+    });
+    const response = await handleVercelRequest(request, { DATABASE_URL: databaseUrl });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Authentication is unavailable until the runtime JWT secret is configured." });
+  });
+
   it("returns a generic database failure without leaking connection details", async () => {
     const factories: VercelRuntimeFactories = {
       createDatabase: () => ({ prepare: () => { throw new Error("database adapter failure"); } }),

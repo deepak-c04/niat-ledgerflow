@@ -1,12 +1,18 @@
 # LedgerFlow UI demo script
 
+## Current status (2026-12-08)
+
+The public production alias is [https://ledgerflow-niat.vercel.app](https://ledgerflow-niat.vercel.app), latest deployment `dpl_AQp47SeN3zYXbkJQbL2JzHMd2cnp`. Root and health return 200, employee signup returns 200, and listing the four bundled synthetic fixtures returns 200. One hosted analysis request returned 503 at the pinned NVIDIA route with no invoice result. The first deployment allowed at most one same-provider transient retry, but the sanitized response does not reveal whether it occurred; no further analysis request was submitted, and the latest deployment disables hosted retries. The temporary Claimable Neon database expires 2026-12-11 14:25:31 UTC and is limited to 100 MB storage and 1 GB transfer. The current local checks are 36 tests plus passing typecheck and build. Do not present this as a successful hosted AI workflow.
+
 ## Recording
 
 [Play the 3:06 narrated UI walkthrough](outputs/ledgerflow-ui-demo.mp4). It was captured with Playwright's page-level `recordVideo` at 1280×720 from the rendered LedgerFlow app, not from a desktop screenshot or a slide sequence.
 
-The run uses synthetic invoice/vendor data, the real API handler, local Ollama `qwen3.5:9b`, and in-memory SQLite. It makes loopback requests only; there is no public app, hosted model request, Vercel project, or Neon database. The Cloudflare Worker was removed and D1 remains preserved. No payment is made. Passwords and session tokens are not shown; the visible account names are synthetic demo accounts.
+This is a historical local-only recording made before the current Vercel deployment. The run uses synthetic invoice/vendor data, the real API handler, local Ollama `qwen3.5:9b`, and in-memory SQLite. It makes loopback requests only and contains no hosted model request. The Cloudflare Worker was removed and D1 remains preserved. No payment is made. Passwords and session tokens are not shown; the visible account names are synthetic demo accounts.
 
-The new invoice ID in this run is `bd3c785e-0a5d-4223-9963-a0052c886574` (not the bundled `demo-invoice-001`). Its API sequence was intake 201, analysis 200, manager decision 200, and same-ID replay 409 with exactly one approval audit event. The ending card shows source commit `de07bd4ef7b200e7033484266d46e8214747694e` and 34 passing tests across four files.
+The new invoice ID in this run is `bd3c785e-0a5d-4223-9963-a0052c886574` (not the bundled `demo-invoice-001`). Its API sequence was intake 201, analysis 200, manager decision 200, and same-ID replay 409 with exactly one approval audit event. The ending card shows source commit `de07bd4ef7b200e7033484266d46e8214747694e` and 34 passing tests across four files at the time of capture; the current branch has 36 passing tests.
+
+The talk track below describes the actual historical clip. Its “no hosted app” statements were accurate for that local recording and do not describe the current partial production deployment listed above.
 
 ## Timed walkthrough and talk track
 

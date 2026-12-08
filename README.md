@@ -2,11 +2,11 @@
 
 LedgerFlow is a review-first invoice workflow. A server-side model extracts fields from synthetic invoice samples, a persistent database supplies vendor and purchase-order records, deterministic rules check the evidence, and an authorized human records the outcome. Payments and ledger writes are not connected.
 
-**Hosted app:** none. The former Cloudflare Worker was removed at the user's request on 2026-12-08. Its D1 database remains preserved and unchanged. This branch prepares a Vercel/Neon adapter; it has not been deployed and no hosted AI request has been sent.
+**Hosted app:** [ledgerflow-niat.vercel.app](https://ledgerflow-niat.vercel.app), deployed to the existing Vercel Hobby project on 2026-12-08. The public root and `/api/health` return HTTP 200; hosted signup returns 200 as employee-only and the API lists four synthetic fixtures. One analysis request for the built-in sample returned HTTP 503 because the pinned NVIDIA route was unavailable; no invoice extraction result was returned and no fallback provider was used. The hosted deployment is partial, not a verified end-to-end AI workflow. The former Cloudflare Worker was removed at the user's request; its D1 database remains preserved and unchanged.
 
 **Source repository:** [deepak-c04/niat-ledgerflow](https://github.com/deepak-c04/niat-ledgerflow)
 
-**Current UI walkthrough:** [3:06 narrated MP4](outputs/ledgerflow-ui-demo.mp4), captured from the rendered LedgerFlow page with Playwright at 1280×720. It shows a synthetic intake, local Ollama extraction, near-duplicate evidence, manager approval and audit, then a replay of the newly created invoice (`bd3c785e-0a5d-4223-9963-a0052c886574`) returning HTTP 409 with one approval audit event. The recording used `qwen3.5:9b`, local in-memory SQLite, and loopback requests only; it is not a hosted demo. See [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for timecodes and the narrated path.
+**Local UI walkthrough (historical):** [3:06 narrated MP4](outputs/ledgerflow-ui-demo.mp4), captured from the rendered LedgerFlow page with Playwright at 1280×720 before the current Vercel deployment. It shows a synthetic intake, local Ollama extraction, near-duplicate evidence, manager approval and audit, then a replay of the newly created invoice (`bd3c785e-0a5d-4223-9963-a0052c886574`) returning HTTP 409 with one approval audit event. The recording used `qwen3.5:9b`, local in-memory SQLite, and loopback requests only; it is not a hosted demo. See [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for timecodes and the narrated path.
 
 **Supporting visual overview:** [five-card explainer MP4](outputs/ledgerflow-supporting-explainer.mp4). This is a presentation-style summary, not a capture of the app UI or live inference.
 
@@ -26,7 +26,7 @@ LedgerFlow turns synthetic invoices into a reviewable decision packet. A server-
 
 ### Three-minute UI walkthrough
 
-The [3:06 recording](outputs/ledgerflow-ui-demo.mp4) is a page-level Playwright capture of the actual app UI. It uses synthetic invoice text, local Qwen through Ollama, the real API handler, and an in-memory SQLite database. The timecodes and talk track are in [DEMO_SCRIPT.md](DEMO_SCRIPT.md). No hosted service or external inference was used, and the app is not currently deployed.
+The [3:06 recording](outputs/ledgerflow-ui-demo.mp4) is a page-level Playwright capture of the actual app UI, recorded before deployment. It uses synthetic invoice text, local Qwen through Ollama, the real API handler, and an in-memory SQLite database. The timecodes and talk track are in [DEMO_SCRIPT.md](DEMO_SCRIPT.md). No hosted service or external inference was used in the recording; the current hosted status is partial as described above.
 
 1. **0:00–0:18 — State the scope.** Point out the synthetic-data notice and explain that the hosted Worker was removed, D1 is preserved, and this walkthrough is local.
 2. **0:18–0:38 — Employee intake.** Show the dashboard and the synthetic Oak & Ember invoice. Intake creates a new invoice ID rather than reusing the bundled sample.
@@ -46,7 +46,7 @@ The [3:06 recording](outputs/ledgerflow-ui-demo.mp4) is a page-level Playwright 
 
 **“How do you avoid rejecting legitimate repeat invoices?”** A possible duplicate is a high-severity human-review flag, not an automatic rejection. Matching uses normalized vendor identity plus a corroborating invoice/date/amount signal, and shows the compared fields. The tests cover four constructed positive patterns and two controls only; real-world false-positive and recall rates have not been measured.
 
-**“Can a prompt or model approve and pay an invoice?”** No. Parsed model output is limited to invoice fields and confidence; deterministic code assigns route/status, backend roles authorize decisions, manager decisions require an audit reason, and there is no payment endpoint. The recording uses local Qwen; no hosted Gateway model request has been sent and the app is not deployed.
+**“Can a prompt or model approve and pay an invoice?”** No. Parsed model output is limited to invoice fields and confidence; deterministic code assigns route/status, backend roles authorize decisions, manager decisions require an audit reason, and there is no payment endpoint. The recording uses local Qwen. The current public deployment has verified root, health, signup and fixture listing, but its one synthetic hosted analysis request returned HTTP 503 before producing an invoice result.
 
 ## Architecture
 
@@ -76,9 +76,9 @@ The existing Cloudflare Worker/D1 implementation and recording remain in the rep
 
 ## Hosted AI privacy and limits
 
-The adapter uses the exact Gateway model `nvidia/nemotron-3.5-lightning-free` and a hard provider allowlist (`only: ["nvidia"]`), supported by Vercel's [provider option docs](https://vercel.com/docs/ai-gateway/models-and-providers/provider-options). Vercel Functions use [OIDC authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok); this branch does not use an API key or paid-model/alternate-provider fallback. SDK retries are disabled; the application retries a transient extraction failure once against the same pinned model/provider, while explanations get one attempt. A missing Vercel OIDC token leaves AI unavailable; a route failure is surfaced without switching providers or models. Prompt size is capped at 12,000 characters, output at 400 tokens, and model requests are capped at three per user and eight globally per minute plus the existing 20-call daily application limit.
+The adapter uses the exact Gateway model `nvidia/nemotron-3.5-lightning-free` and a hard provider allowlist (`only: ["nvidia"]`), supported by Vercel's [provider option docs](https://vercel.com/docs/ai-gateway/models-and-providers/provider-options). Vercel Functions use [OIDC authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok); this branch does not use an API key or paid-model/alternate-provider fallback. SDK and application retries are disabled for hosted synthetic-only requests; local Worker extraction retains its one transient retry, while hosted explanations get one attempt. A missing Vercel OIDC token leaves AI unavailable; a route failure is surfaced without switching providers or models. Prompt size is capped at 12,000 characters, output at 400 tokens, and model requests are capped at three per user and eight globally per minute plus the existing 20-call daily application limit.
 
-Vercel currently lists this model as Free, but no hosted inference has been run and no live deployment exists. The recorded browser demo used local Ollama and does not verify Vercel AI Gateway. Recheck the [official model page](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free) before setup; the price or route can change. The NVIDIA page says prompts and outputs are logged to improve its products, advises against personal/confidential/sensitive input, and labels this route trial-only and unsuitable for production or business-critical use. Hosted AI therefore accepts only the exact bundled synthetic samples: the server rejects custom intake and refuses analysis of any other invoice record. The UI discloses this before sign-in and in the workspace. Do not use this hosted path for real customer, vendor, or finance data.
+The [official model page](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free) currently lists the pinned NVIDIA model as Free and says prompts and outputs are logged to improve NVIDIA products; it advises against personal, confidential, or sensitive input and labels the route trial-only, unsuitable for production or business-critical systems. The hosted UI discloses this before sign-in and in the workspace. The backend accepts only exact bundled synthetic invoice IDs and source text; custom intake is rejected. During the 2026-12-08 live smoke, one HTTP analysis request for `demo-invoice-001` returned HTTP 503 with the pinned-provider-unavailable failure; the API returned no extracted invoice, and no alternate provider was used. The first deployment allowed at most one transient retry to the same provider, but its sanitized response does not reveal whether that retry occurred. No further analysis request was submitted. The latest deployment disables hosted retries. Because upstream processing is not visible from the app response, treat the synthetic prompt as potentially received/logged. Do not use this hosted path for real customer, vendor, or finance data.
 
 ## Authentication and roles
 
@@ -88,6 +88,7 @@ Vercel currently lists this model as Free, but no hosted inference has been run 
 - Employees can review synthetic samples. Managers and admins can see audit history and make reasoned decisions. Admins can change roles.
 - A hosted per-invoice analysis claim prevents concurrent duplicate extraction; a conditional status update lets only one concurrent reviewer decision win. Repeated completed analysis returns the stored result.
 - `JWT_SECRET` and `ADMIN_BOOTSTRAP_SECRET` are server-only runtime variables. The bootstrap secret creates an admin only while no active admin exists; remove it after bootstrapping. There are no default accounts.
+- The current deployment has no admin bootstrap secret or manager/admin account. Public signup is employee-only; hosted manager decisions and audit views were not exercised.
 - This is a single shared demo workspace, not a tenant-isolated accounting system.
 
 ## Local checks and preserved Worker demo
@@ -102,7 +103,7 @@ npm run build
 npm run demo:rehearsal
 ```
 
-`npm run demo:rehearsal` runs the offline synthetic near-duplicate case and prints the field evidence, review reason, escalation route, and absence of payment action. `npm run dev` serves the Vite UI only. The new `/api/[...path]` server adapter runs as a Vercel Node Function; it does not make live AI/database calls during build or local unit tests. Without `DATABASE_URL` and Vercel OIDC, the hosted adapter fails closed. No Vercel credentials or database connection string are committed.
+`npm run demo:rehearsal` runs the offline synthetic near-duplicate case and prints the field evidence, review reason, escalation route, and absence of payment action. `npm run dev` serves the Vite UI only. `api/handler.ts` runs as a Vercel Node Function, with the `/api/:path*` rewrite in `vercel.json`; build and unit tests make no live AI/database calls. Without `DATABASE_URL` and a request-scoped Vercel OIDC token, the hosted adapter fails closed. No Vercel credentials or database connection string are committed.
 
 The recorded UI walkthrough used a temporary local capture harness that is not part of the repository. It served the app's real API handler over loopback, called local Ollama, and used an in-memory SQLite database; it made no external requests. The recording demonstrates local behavior only and cannot be replayed by opening `npm run dev` alone.
 
@@ -113,11 +114,11 @@ npx wrangler d1 migrations apply ledgerflow-niat-20261208 --local
 npx wrangler dev --local
 ```
 
-The local Wrangler runtime does not provide Workers AI inference. These commands are local-only; this adapter task did not run Wrangler and did not access the preserved remote D1 or recreate the Worker.
+The local Wrangler runtime does not provide Workers AI inference. These commands are local-only; the Vercel deployment did not recreate the Worker or access or change the preserved remote D1.
 
-## Deployment manifest (prepared; not deployed)
+## Deployment manifest and live status
 
-No Vercel project or Neon database has been created for LedgerFlow. The logged-in Vercel Hobby account currently shows an unrelated project; leave that project untouched. For a later, separately reviewed setup, use:
+The app is deployed to the existing Vercel Hobby project `ledgerflow-niat`; the unrelated Vercel project was left untouched. The public production alias is [https://ledgerflow-niat.vercel.app](https://ledgerflow-niat.vercel.app). Settings and current runtime status:
 
 | Setting | Value |
 | --- | --- |
@@ -127,17 +128,17 @@ No Vercel project or Neon database has been created for LedgerFlow. The logged-i
 | Build command | `npm run build` |
 | Output directory | `dist` |
 | Node.js | `24.x` (`package.json` engine) |
-| API function | `api/[...path].ts` |
+| API function | `api/handler.ts`, reached through the `/api/:path*` rewrite |
 | Function duration | 300 seconds (`vercel.json`; requires Vercel Fluid Compute) |
-| Database | A separate Neon Postgres database; run `npm run migrate:neon` with its runtime `DATABASE_URL` before use |
-| Required runtime values | `DATABASE_URL`, `JWT_SECRET`, and temporary `ADMIN_BOOTSTRAP_SECRET` |
-| AI authentication | Vercel-provided `VERCEL_OIDC_TOKEN`; do not create or configure an AI Gateway API key |
+| Database | Separate unclaimed Claimable Neon Postgres project; migration applied and four synthetic invoices seeded |
+| Runtime values | `DATABASE_URL` and `JWT_SECRET` are configured server-side; `ADMIN_BOOTSTRAP_SECRET` is absent |
+| AI authentication | Vercel request-scoped OIDC header; no stored AI Gateway key or alternate-provider fallback |
 
-Neon's [Free tier](https://neon.com/pricing) was verified as $0 with no card and project quotas of 100 CU-hours, 1 GB storage, and 5 GB egress; compute suspends at quota. A new isolated Neon database is required—the existing Cloudflare D1 is not compatible and must remain untouched. Do not create the database or Vercel project until the user reviews this manifest. The Vercel Hobby account and free model listing do not prove that a deployment has been made or live inference works.
+The temporary Neon database expires **2026-12-11 14:25:31 UTC** and is limited to 100 MB storage and 1 GB transfer under Neon’s [Claimable Neon terms](https://neon.com/claimable-neon). The existing Cloudflare D1 is separate and remains untouched. Live checks: public root 200, `/api/health` 200 (`authConfigured`, `aiConfigured`, and synthetic-only true; admin bootstrap false), employee signup 200, and fixture listing 200 with four samples. The one analysis request returned 503 at the pinned NVIDIA route. This is a partial deployment, not an end-to-end inference success.
 
 ## Verification evidence
 
-The exact test, typecheck, build, Playwright recording, and GitHub branch results are in [SUBMISSION.md](SUBMISSION.md). Automated checks use in-memory test doubles and do not contact Neon, Vercel, NVIDIA, or Cloudflare. The old Worker deployment was removed; no current hosted URL is available.
+The exact test, typecheck, build, hosted smoke, Playwright recording, and GitHub branch results are in [SUBMISSION.md](SUBMISSION.md). Automated checks use in-memory test doubles and do not contact Neon, Vercel, NVIDIA, or Cloudflare. The one explicit live smoke is reported separately below.
 
 ## Reuse and attribution
 
@@ -149,4 +150,4 @@ The requested foundations were checked on 2026-12-08: [Docling](https://github.c
 - Hosted AI is limited to the bundled sample dataset because NVIDIA logs prompts/outputs and labels the route trial-only.
 - AI may misread a field. Deterministic checks cover defined discrepancies, and human review is still required.
 - The demo is not tenant-isolated and is not ready for real finance data.
-- No account recovery, SSO, payment, ledger posting, Cloudflare deployment, Neon database, Vercel project, or live hosted inference is part of this branch.
+- No account recovery, SSO, payment, ledger posting, or tenant isolation. The current hosted AI route returns 503, manager/admin roles are not provisioned, and the temporary Neon database has a 72-hour expiry.

@@ -1,6 +1,6 @@
-import { handleApi, type AppEnv, type DatabaseLike } from "./api";
-import { createNeonDatabase } from "./neon-database";
-import { createVercelAi, VERCEL_MODEL_ID } from "./vercel-ai";
+import { handleApi, type AppEnv, type DatabaseLike } from "./api.js";
+import { createNeonDatabase } from "./neon-database.js";
+import { createVercelAi, VERCEL_MODEL_ID } from "./vercel-ai.js";
 
 export interface VercelRuntimeEnvironment {
   DATABASE_URL?: string;
@@ -61,7 +61,18 @@ export async function handleVercelRequest(
   factories: VercelRuntimeFactories = defaultFactories,
 ): Promise<Response> {
   try {
-    return await handleApi(request, createVercelAppEnv(source, factories));
+    const url = new URL(request.url);
+    const routedPath = url.searchParams.get("__api_path");
+    if (routedPath) {
+      url.searchParams.delete("__api_path");
+      url.pathname = `/api/${routedPath.replace(/^\/+/, "")}`;
+      request = new Request(url, request);
+    }
+    const requestSource = {
+      ...source,
+      VERCEL_OIDC_TOKEN: request.headers.get("x-vercel-oidc-token") ?? source.VERCEL_OIDC_TOKEN,
+    };
+    return await handleApi(request, createVercelAppEnv(requestSource, factories));
   } catch {
     return serviceUnavailable();
   }

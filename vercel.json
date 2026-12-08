@@ -4,8 +4,14 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "fluid": true,
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api/handler?__api_path=:path"
+    }
+  ],
   "functions": {
-    "api/[...path].ts": {
+    "api/handler.ts": {
       "maxDuration": 300
     }
   }

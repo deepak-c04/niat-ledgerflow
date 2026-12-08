@@ -21,7 +21,7 @@ import {
   type PurchaseOrderRecord,
   type TraceStep,
   type VendorRecord,
-} from "./domain";
+} from "./domain.js";
 import {
   hashPassword,
   normalizeUsername,
@@ -30,7 +30,7 @@ import {
   verifyJwt,
   verifyPassword,
   type AppRole,
-} from "./auth";
+} from "./auth.js";
 
 export interface DatabaseStatementLike {
   bind(...values: unknown[]): DatabaseStatementLike;
@@ -412,7 +412,7 @@ function isTransientAIError(error: unknown): boolean {
 
 async function callModel(env: AppEnv, prompt: string, retryTransient: boolean): Promise<{ text: string; attempts: number }> {
   if (!env.AI) throw new Error("The configured server-side AI route is unavailable.");
-  const maxAttempts = retryTransient ? 2 : 1;
+  const maxAttempts = retryTransient && !env.hostedSyntheticOnly ? 2 : 1;
   let lastError: unknown = new Error("AI request failed.");
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const reserved = await reserveAiCall(env);

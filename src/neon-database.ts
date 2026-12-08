@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import type { DatabaseLike, DatabaseStatementLike } from "./api";
+import type { DatabaseLike, DatabaseStatementLike } from "./api.js";
 
 export interface NeonQueryResult {
   rows: Array<Record<string, unknown>>;
