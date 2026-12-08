@@ -16,9 +16,12 @@ interface AppHealth {
   authConfigured: boolean;
   adminBootstrapConfigured: boolean;
   model: string;
+  aiProvider: string;
+  databaseProvider: string;
+  hostedSyntheticOnly: boolean;
+  customIntakeAllowed: boolean;
   dailySafetyLimit: number;
   callsRemaining: number;
-  demoOnly: boolean;
 }
 
 interface ApiError extends Error {
@@ -180,10 +183,12 @@ function renderExceptions(invoice: InvoiceRecord): string {
 }
 
 function defaultTrace(title: string): TraceStep[] {
+  const aiProvider = state.health?.aiProvider ?? "Cloudflare Workers AI";
+  const databaseProvider = state.health?.databaseProvider ?? "Cloudflare D1";
   return [
     { step: "1 · Frame the goal", tool: "Workflow", status: "done", observation: `Verify “${title}” through extraction, checks, and human review.` },
-    { step: "2 · Extract invoice fields", tool: "Cloudflare Workers AI", status: "waiting", observation: "Schema-shaped extraction with per-field confidence." },
-    { step: "3 · Read vendor and PO records", tool: "Cloudflare D1", status: "waiting", observation: "Compare supplier, tax ID, bank suffix, and PO." },
+    { step: "2 · Extract invoice fields", tool: `${aiProvider} · ${state.health?.model ?? "invoice extraction model"}`, status: "waiting", observation: "Schema-shaped extraction with per-field confidence." },
+    { step: "3 · Read vendor and PO records", tool: databaseProvider, status: "waiting", observation: "Compare supplier, tax ID, bank suffix, and PO." },
     { step: "4 · Check arithmetic and risk", tool: "Deterministic rules", status: "waiting", observation: "Validate dates and totals; search for duplicate invoices." },
     { step: "5 · Explain and route", tool: "AI + review queue", status: "waiting", observation: "Summarize evidence and wait for a manager decision." },
   ];
@@ -209,8 +214,9 @@ function renderAudit(): string {
 }
 
 function renderUsers(): string {
+  const databaseProvider = state.health?.databaseProvider ?? "Cloudflare D1";
   return `<section class="audit-view users-view">
-    <div class="section-heading"><div><span class="eyebrow">Access control</span><h2>Team roles</h2><p>JWT claims are checked against the active role in D1 on every protected request.</p></div><button class="button button-subtle" data-action="back-queue">Back to review</button></div>
+    <div class="section-heading"><div><span class="eyebrow">Access control</span><h2>Team roles</h2><p>JWT claims are checked against the active role in ${escapeHtml(databaseProvider)} on every protected request.</p></div><button class="button button-subtle" data-action="back-queue">Back to review</button></div>
     <div class="role-security-note"><strong>Admin bootstrap</strong><span>An account becomes admin only with the deployment owner’s runtime bootstrap code and only while no active admin exists. Open registrations are employees. Only an admin can change a role.</span></div>
     <div class="user-table"><div class="user-head"><span>Username</span><span>Current role</span><span>Account</span><span>Change role</span></div>${state.users.map((user) => `
       <div class="user-row"><strong>${escapeHtml(user.username)}${user.username === state.user?.username ? ` <small>(you)</small>` : ""}</strong><span class="user-role">${escapeHtml(titleCase(user.role))}</span><span class="user-status">${escapeHtml(titleCase(user.status))}</span><label class="sr-only" for="user-role-${escapeHtml(user.username)}">Change role for ${escapeHtml(user.username)}</label><select id="user-role-${escapeHtml(user.username)}" data-user-role="${escapeHtml(user.username)}"><option value="employee" ${user.role === "employee" ? "selected" : ""}>Employee</option><option value="manager" ${user.role === "manager" ? "selected" : ""}>Manager</option><option value="admin" ${user.role === "admin" ? "selected" : ""}>Admin</option></select></div>`).join("")}</div>
@@ -219,6 +225,7 @@ function renderUsers(): string {
 
 function renderAuth(): string {
   const registering = state.authMode === "register";
+  const hosted = state.health?.hostedSyntheticOnly === true;
   return `<div class="auth-shell"><div class="auth-brand"><span class="brand-mark"><span></span><span></span><span></span></span><span class="brand-name">Ledger<span>Flow</span></span></div>
     <section class="auth-card panel"><span class="eyebrow">SECURE REVIEW WORKSPACE</span><h1>${registering ? "Create your account" : "Welcome back"}</h1><p>${registering ? "Create a username and password to enter the invoice review workspace." : "Sign in to review invoices and record decisions."}</p>
       ${state.error ? `<div class="inline-error" role="alert"><strong>Sign-in issue</strong><span>${escapeHtml(state.error)}</span></div>` : ""}
@@ -227,13 +234,14 @@ function renderAuth(): string {
       <button class="text-button auth-switch" data-action="toggle-auth">${registering ? "Already registered? Sign in" : "New here? Create an account"}</button>
       ${registering ? `<label for="admin-bootstrap-code">Admin bootstrap code <span>(optional)</span><input id="admin-bootstrap-code" name="bootstrapCode" type="password" autocomplete="off" maxlength="256" placeholder="Leave blank for employee access" /></label>` : ""}
       <div class="first-admin-note"><span>✦</span><p>Open registrations start as employees. The deployment owner can provide a private runtime bootstrap code to create an admin when no active admin exists.</p></div>
-      <div class="auth-data-note"><strong>Use demo data only</strong><span>This public build is for synthetic invoices. Do not enter real financial information.</span></div>
+      <div class="auth-data-note"><strong>${hosted ? "Hosted AI data notice" : "Use demo data only"}</strong><span>${hosted ? "Hosted AI can process only the built-in synthetic invoice samples. NVIDIA logs prompts and outputs for product improvement; this model is trial-only and not for production or business-critical use. Never submit personal, confidential, or real financial data." : "This build is for synthetic invoices. Do not enter real financial information."}</span></div>
     </section><div class="auth-foot">JWT sessions expire after 4 hours · Passwords are PBKDF2-hashed · No payment tools</div></div>`;
 }
 
 function renderDecision(invoice: InvoiceRecord): string {
+  const databaseProvider = state.health?.databaseProvider ?? "Cloudflare D1";
   if (state.role === "employee") {
-    return `<div class="role-note"><span class="role-icon">↗</span><div><strong>Human approval is a manager step</strong><p>Sign in with a manager or admin account to record a decision. This role is checked by the backend from your signed JWT and current D1 account.</p></div></div>`;
+    return `<div class="role-note"><span class="role-icon">↗</span><div><strong>Human approval is a manager step</strong><p>Sign in with a manager or admin account to record a decision. This role is checked by the backend from your signed JWT and current ${escapeHtml(databaseProvider)} account.</p></div></div>`;
   }
   if (!invoice.fields) return `<div class="role-note"><span class="role-icon">○</span><div><strong>Run verification first</strong><p>Decisions are available after extraction and deterministic checks complete.</p></div></div>`;
   if (invoice.status === "approved" || invoice.status === "rejected") return `<div class="decision-complete"><span>✓</span><div><strong>${escapeHtml(statusLabel(invoice.status))}</strong><p>Final demo decision recorded. No payment action was taken.</p></div></div>`;
@@ -280,10 +288,10 @@ function renderQueue() {
     <section class="stat-card stat-escalated"><div class="stat-label"><span class="stat-icon">!</span>Escalated</div><div class="stat-number">${counts.escalated.toString().padStart(2, "0")}</div><p>Needs manager attention</p><div class="stat-line"></div></section>
     <section class="stat-card stat-ai"><div class="stat-label"><span class="stat-icon">✦</span>AI calls left today</div><div class="stat-number">${state.health?.callsRemaining ?? "—"}</div><p>App safety cap · resets at 00:00 UTC</p><div class="stat-line"></div></section>
   </div>
-  ${state.newIntakeOpen ? `<section class="intake-card panel"><div class="panel-heading"><div><span class="eyebrow">New synthetic intake</span><h3>Add invoice to the queue</h3></div><button class="icon-button" data-action="close-intake" aria-label="Close intake">×</button></div><form id="intake-form"><div class="input-row"><label>Review label<input name="title" maxlength="90" placeholder="Supplier · invoice number" required /></label><div class="intake-warning"><strong>Demo data only</strong><span>The server sends this text to the configured model. Use synthetic invoices; do not paste real financial data.</span></div></div><label>Invoice text<textarea name="sourceText" rows="5" minlength="40" maxlength="8000" placeholder="Paste a synthetic invoice sample…" required></textarea></label><div class="intake-actions"><span>Up to 8,000 characters · stored in D1</span><button class="button button-primary" type="submit" ${state.busy ? "disabled" : ""}>Add to review queue</button></div></form></section>` : ""}
+  ${state.newIntakeOpen && state.health?.customIntakeAllowed !== false ? `<section class="intake-card panel"><div class="panel-heading"><div><span class="eyebrow">New synthetic intake</span><h3>Add invoice to the queue</h3></div><button class="icon-button" data-action="close-intake" aria-label="Close intake">×</button></div><form id="intake-form"><div class="input-row"><label>Review label<input name="title" maxlength="90" placeholder="Supplier · invoice number" required /></label><div class="intake-warning"><strong>Demo data only</strong><span>The server sends this text to the configured model. Use synthetic invoices; do not paste real financial data.</span></div></div><label>Invoice text<textarea name="sourceText" rows="5" minlength="40" maxlength="8000" placeholder="Paste a synthetic invoice sample…" required></textarea></label><div class="intake-actions"><span>Up to 8,000 characters · stored in ${escapeHtml(state.health?.databaseProvider ?? "Cloudflare D1")}</span><button class="button button-primary" type="submit" ${state.busy ? "disabled" : ""}>Add to review queue</button></div></form></section>` : ""}
   <div class="workbench">
     <aside class="queue-panel panel">
-      <div class="queue-panel-head"><div><span class="eyebrow">Work queue</span><h2>Invoices <span>${state.invoices.length}</span></h2></div>${state.role === "employee" || state.role === "admin" ? `<button class="button button-small" data-action="new-intake">＋ New</button>` : ""}</div>
+      <div class="queue-panel-head"><div><span class="eyebrow">Work queue</span><h2>Invoices <span>${state.invoices.length}</span></h2></div>${state.health?.customIntakeAllowed !== false && (state.role === "employee" || state.role === "admin") ? `<button class="button button-small" data-action="new-intake">＋ New</button>` : ""}</div>
       <div class="filter-tabs" role="tablist">${(["all", "pending", "escalated", "processed"] as const).map((filter) => `<button class="filter-tab ${state.filter === filter ? "active" : ""}" data-filter="${filter}" role="tab" aria-selected="${state.filter === filter}">${titleCase(filter)}</button>`).join("")}</div>
       <div class="invoice-list">${rows.length ? rows.map((invoice) => `
         <button class="invoice-row ${invoice.id === state.selectedId ? "selected" : ""}" data-action="select-invoice" data-id="${escapeHtml(invoice.id)}">
@@ -304,16 +312,19 @@ function render(): void {
     return;
   }
   const isManager = state.role === "manager" || state.role === "admin";
+  const hosted = state.health?.hostedSyntheticOnly === true;
+  const aiProvider = state.health?.aiProvider ?? "Cloudflare Workers AI";
+  const databaseProvider = state.health?.databaseProvider ?? "Cloudflare D1";
   app!.innerHTML = `<div class="app-shell">
     <header class="topbar">
       <a href="#" class="brand" aria-label="LedgerFlow home"><span class="brand-mark"><span></span><span></span><span></span></span><span class="brand-name">Ledger<span>Flow</span></span><span class="brand-tag">AI REVIEW</span></a>
-      <div class="topbar-right"><span class="connection-pill ${state.health?.aiConfigured ? "connected" : "disconnected"}"><span class="connection-dot"></span>${state.health?.aiConfigured ? "Workers AI bound" : "AI unavailable"}</span><span class="identity-chip"><span class="identity-avatar">${escapeHtml(state.user.username.slice(0, 1).toUpperCase())}</span><span><strong>${escapeHtml(state.user.username)}</strong><small>${escapeHtml(titleCase(state.role))}</small></span></span><button class="text-button logout-button" data-action="logout">Sign out</button></div>
+      <div class="topbar-right"><span class="connection-pill ${state.health?.aiConfigured ? "connected" : "disconnected"}"><span class="connection-dot"></span>${state.health?.aiConfigured ? `${escapeHtml(aiProvider)} ready` : "AI unavailable"}</span><span class="identity-chip"><span class="identity-avatar">${escapeHtml(state.user.username.slice(0, 1).toUpperCase())}</span><span><strong>${escapeHtml(state.user.username)}</strong><small>${escapeHtml(titleCase(state.role))}</small></span></span><button class="text-button logout-button" data-action="logout">Sign out</button></div>
     </header>
     <main class="page-wrap">
       <section class="page-intro"><div><span class="eyebrow intro-eyebrow">FINANCE OPS · CONTROLLED WORKFLOW</span><h1>Every invoice earns<br /><em>its approval.</em></h1><p>AI organizes the evidence. Rules check the facts. People make the call.</p></div><div class="intro-side"><div class="no-payments"><span class="no-payments-icon">⊘</span><div><strong>Payment actions disabled</strong><span>Review only · no ledger writes</span></div></div><div class="header-actions">${isManager ? `<button class="button button-subtle audit-button" data-action="show-audit"><span class="audit-icon">▤</span>Audit trail</button>` : ""}${state.role === "admin" ? `<button class="button button-subtle audit-button" data-action="show-users"><span class="audit-icon">♙</span>Team roles</button>` : ""}</div></div></section>
-      <div class="demo-banner"><span class="demo-banner-mark">i</span><span><strong>Demo safety:</strong> use synthetic invoice/vendor data only. Password-backed JWT roles are enforced by the backend. Do not enter real financial information.</span><span class="banner-end">Data lives in this demo’s D1 database</span></div>
+      <div class="demo-banner"><span class="demo-banner-mark">i</span><span><strong>${hosted ? "Hosted AI data notice:" : "Demo safety:"}</strong> ${hosted ? "Only the built-in synthetic invoice samples are allowed. NVIDIA logs prompts and outputs for product improvement; the route is trial-only, not for production or business-critical use. Do not submit personal, confidential, or real financial data." : "Use synthetic invoice/vendor data only. Password-backed JWT roles are enforced by the backend. Do not enter real financial information."}</span><span class="banner-end">Data lives in ${escapeHtml(databaseProvider)}</span></div>
       ${state.view === "audit" ? renderAudit() : state.view === "users" ? renderUsers() : renderQueue()}
-      <footer class="page-footer"><span>LedgerFlow · Build to Ship · Theme 6</span><span>AI suggests · rules verify · humans decide</span><span>Workers AI · D1</span></footer>
+      <footer class="page-footer"><span>LedgerFlow · Build to Ship · Theme 6</span><span>AI suggests · rules verify · humans decide</span><span>${escapeHtml(aiProvider)} · ${escapeHtml(databaseProvider)}</span></footer>
     </main>
   </div>`;
   bindEvents();

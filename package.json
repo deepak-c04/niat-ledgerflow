@@ -8,10 +8,16 @@
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy:workers": "npm run build && wrangler deploy",
+    "migrate:neon": "tsx scripts/migrate-neon.ts"
+  },
+  "engines": {
+    "node": "24.x"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261207.1",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vitest": "5.1.2",
@@ -20,5 +26,9 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261203.1": true
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "ai": "^7.1.1"
   }
 }

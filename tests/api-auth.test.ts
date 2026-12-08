@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { handleApi, type AppEnv } from "../src/api";
+import { handleApi, reserveAnalysisRequest, type AppEnv } from "../src/api";
 import type { AppRole } from "../src/auth";
+import { SYNTHETIC_SAMPLES } from "../src/domain";
 
 type FakeUser = {
   username: string;
@@ -18,6 +19,8 @@ class FakeD1 {
   events: FakeEvent[] = [];
   attempts = new Map<string, number>();
   invoices = new Map<string, Record<string, unknown>>();
+  requestLimits = new Map<string, { windowStart: number; requests: number }>();
+  aiCalls = 0;
 
   prepare(sql: string) {
     return new FakeStatement(this, sql);
@@ -49,7 +52,7 @@ class FakeStatement {
     if (this.sql.includes("FROM auth_attempts WHERE username = ?")) {
       return { attempts: this.db.attempts.get(`${String(first)}:${String(second)}`) ?? 0 } as T;
     }
-    if (this.sql.includes("SELECT calls FROM ai_usage")) return { calls: 0 } as T;
+    if (this.sql.includes("SELECT calls FROM ai_usage")) return { calls: this.db.aiCalls } as T;
     return null;
   }
 
@@ -58,6 +61,7 @@ class FakeStatement {
       return { results: [...this.db.users.values()].map(({ username, role, status, created_at }) => ({ username, role, status, created_at })) as T[] };
     }
     if (this.sql.includes("FROM audit_events")) return { results: [...this.db.events].reverse() as T[] };
+    if (this.sql.includes("FROM invoices ORDER BY")) return { results: [...this.db.invoices.values()] as T[] };
     return { results: [] };
   }
 
@@ -100,9 +104,32 @@ class FakeStatement {
       return { meta: { changes: user ? 1 : 0 } };
     }
     if (this.sql.startsWith("UPDATE invoices SET status")) {
-      const invoice = this.db.invoices.get(String(c));
+      const analysis = this.sql.includes("fields_json");
+      const invoiceId = analysis ? String(this.values[8]) : String(c);
+      const invoice = this.db.invoices.get(invoiceId);
       if (invoice) invoice.status = String(a);
       return { meta: { changes: invoice ? 1 : 0 } };
+    }
+    if (this.sql.startsWith("UPDATE ai_usage SET calls")) {
+      const limit = Number(b);
+      if (this.db.aiCalls >= limit) return { meta: { changes: 0 } };
+      this.db.aiCalls += 1;
+      return { meta: { changes: 1 } };
+    }
+    if (this.sql.startsWith("INSERT INTO request_limits")) {
+      const bucket = String(a);
+      const windowStart = Number(b);
+      const limit = Number(c);
+      const current = this.db.requestLimits.get(bucket);
+      if (!current || current.windowStart !== windowStart) {
+        this.db.requestLimits.set(bucket, { windowStart, requests: 1 });
+        return { meta: { changes: 1 } };
+      }
+      if (current.requests < limit) {
+        current.requests += 1;
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 0 } };
     }
     return { meta: { changes: 0 } };
   }
@@ -208,5 +235,128 @@ describe("backend JWT roles", () => {
     const adminDecision = await handleApi(request("/api/invoices/invoice-admin/decision", "POST", { decision: "request_information", reason: "Confirm corrected tax detail." }, admin.token), env);
     expect(adminDecision.status).toBe(200);
     expect(db.invoices.get("invoice-admin")?.status).toBe("needs_information");
+  });
+});
+
+describe("shared hosted AI rate caps", () => {
+  it("limits each user and the shared global bucket per minute", async () => {
+    const userDb = new FakeD1();
+    const userEnv = { DB: userDb } as unknown as AppEnv;
+    const windowStart = 180_000;
+    expect(await reserveAnalysisRequest(userEnv, "reviewer.one", windowStart)).toBe(true);
+    expect(await reserveAnalysisRequest(userEnv, "reviewer.one", windowStart + 1)).toBe(true);
+    expect(await reserveAnalysisRequest(userEnv, "reviewer.one", windowStart + 2)).toBe(true);
+    expect(await reserveAnalysisRequest(userEnv, "reviewer.one", windowStart + 3)).toBe(false);
+    expect(await reserveAnalysisRequest(userEnv, "reviewer.one", windowStart + 60_000)).toBe(true);
+
+    const globalDb = new FakeD1();
+    const globalEnv = { DB: globalDb } as unknown as AppEnv;
+    for (let index = 0; index < 8; index += 1) {
+      expect(await reserveAnalysisRequest(globalEnv, `reviewer.${index}`, windowStart)).toBe(true);
+    }
+    expect(await reserveAnalysisRequest(globalEnv, "reviewer.last", windowStart)).toBe(false);
+
+    const concurrentDb = new FakeD1();
+    const concurrentEnv = { DB: concurrentDb } as unknown as AppEnv;
+    const concurrent = await Promise.all(Array.from({ length: 12 }, (_, index) => reserveAnalysisRequest(concurrentEnv, `concurrent.${index}`, windowStart)));
+    expect(concurrent.filter(Boolean)).toHaveLength(8);
+
+    const sameUserDb = new FakeD1();
+    const sameUserEnv = { DB: sameUserDb } as unknown as AppEnv;
+    const sameUserConcurrent = await Promise.all(Array.from({ length: 10 }, () => reserveAnalysisRequest(sameUserEnv, "concurrent.same", windowStart)));
+    expect(sameUserConcurrent.filter(Boolean)).toHaveLength(3);
+  });
+
+  it("rejects custom hosted intake and analyzes only an exact bundled sample", async () => {
+    const db = new FakeD1();
+    const secret = runtimeSecret();
+    let aiCalls = 0;
+    const env = {
+      DB: db,
+      JWT_SECRET: secret,
+      ADMIN_BOOTSTRAP_SECRET: runtimeSecret(),
+      hostedSyntheticOnly: true,
+      AI: { modelId: "nvidia/nemotron-3.5-lightning-free", run: async () => {
+        aiCalls += 1;
+        if (aiCalls === 1) return { response: JSON.stringify({
+          fields: { vendorName: "Oak & Ember Studio", vendorTaxId: "SYNTH-TAX-001", invoiceNumber: "OES-2026-1042", purchaseOrderNumber: "PO-4102", issueDate: "2026-11-02", dueDate: "2026-12-02", currency: "USD", subtotal: 520, taxAmount: 41.6, total: 561.6, bankLast4: "8421", description: "Quarterly design support" },
+          confidence: { vendorName: 0.99, vendorTaxId: 0.99, invoiceNumber: 0.99, purchaseOrderNumber: 0.99, issueDate: 0.99, dueDate: 0.99, currency: 0.99, subtotal: 0.99, taxAmount: 0.99, total: 0.99 },
+        }) };
+        return { response: "The synthetic vendor and purchase order still require review." };
+      } },
+    } as unknown as AppEnv;
+    const signup = await handleApi(request("/api/auth/register", "POST", { username: "hosted.worker", password: "a hosted demo password" }), env);
+    const session = await signup.json() as { token: string };
+    expect(signup.status).toBe(200);
+
+    const intake = await handleApi(request("/api/invoices", "POST", { title: "Synthetic only", sourceText: "Synthetic non-sample invoice data for this route test." }, session.token), env);
+    expect(intake.status).toBe(403);
+    expect(db.invoices.size).toBe(0);
+
+    db.invoices.set("not-a-built-in-sample", {
+      id: "not-a-built-in-sample",
+      title: "Synthetic test record",
+      source_text: "Synthetic non-sample invoice data for this route test.",
+      owner_role: "employee",
+      status: "pending",
+      fields_json: "{}",
+      confidence_json: null,
+      exceptions_json: "[]",
+      explanation: null,
+      recommendation: null,
+      trace_json: "[]",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const analysis = await handleApi(request("/api/invoices/not-a-built-in-sample/analyze", "POST", undefined, session.token), env);
+    expect(analysis.status).toBe(403);
+    expect(aiCalls).toBe(0);
+
+    const sample = SYNTHETIC_SAMPLES[0];
+    db.invoices.set(sample.id, {
+      id: sample.id,
+      title: sample.title,
+      source_text: sample.sourceText,
+      owner_role: "employee",
+      status: "pending",
+      fields_json: null,
+      confidence_json: null,
+      exceptions_json: "[]",
+      explanation: null,
+      recommendation: null,
+      trace_json: "[]",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const allowedSample = await handleApi(request(`/api/invoices/${sample.id}/analyze`, "POST", undefined, session.token), env);
+    expect(allowedSample.status).toBe(200);
+    expect(aiCalls).toBe(2);
+
+    const secondSample = SYNTHETIC_SAMPLES[1];
+    db.invoices.set(secondSample.id, {
+      id: secondSample.id,
+      title: secondSample.title,
+      source_text: secondSample.sourceText,
+      owner_role: "employee",
+      status: "pending",
+      fields_json: null,
+      confidence_json: null,
+      exceptions_json: "[]",
+      explanation: null,
+      recommendation: null,
+      trace_json: "[]",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    env.AI!.run = async () => { throw new Error("synthetic provider error details must not leak"); };
+    const failedSample = await handleApi(request(`/api/invoices/${secondSample.id}/analyze`, "POST", undefined, session.token), env);
+    const failedBody = await failedSample.text();
+    expect(failedSample.status).toBe(503);
+    expect(failedBody).not.toContain("synthetic provider error details");
+
+    const listed = await handleApi(request("/api/invoices", "GET", undefined, session.token), env);
+    const visibleInvoices = await listed.json() as { invoices: Array<{ id: string }> };
+    expect(visibleInvoices.invoices.map((invoice) => invoice.id)).toContain(sample.id);
+    expect(visibleInvoices.invoices.map((invoice) => invoice.id)).not.toContain("not-a-built-in-sample");
   });
 });
