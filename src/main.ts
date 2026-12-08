@@ -179,6 +179,8 @@ function renderExceptions(invoice: InvoiceRecord): string {
     <article class="exception-card severity-${escapeHtml(item.severity)}">
       <div class="exception-top"><span class="severity-dot"></span><strong>${escapeHtml(item.title)}</strong><span class="severity-label">${escapeHtml(item.severity)}</span></div>
       <p>${escapeHtml(item.detail)}</p>
+      ${item.evidence?.length ? `<div class="evidence-block"><strong>Field evidence</strong>${item.evidence.map((evidence) => `<div class="evidence-row"><b>${escapeHtml(evidence.field)}</b><span>${escapeHtml(evidence.invoiceValue)}</span><small>${escapeHtml(evidence.comparison.replace("_", " "))}</small><span>${escapeHtml(evidence.referenceLabel)}: ${escapeHtml(evidence.referenceValue)}</span></div>`).join("")}</div>` : ""}
+      ${item.reviewReason ? `<div class="review-reason"><strong>Human review reason</strong><span>${escapeHtml(item.reviewReason)}</span></div>` : ""}
     </article>`).join("")}</div>`;
 }
 

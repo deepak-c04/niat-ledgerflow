@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS request_limits (
   requests INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS analysis_locks (
+  invoice_id TEXT PRIMARY KEY REFERENCES invoices(id),
+  claim_token TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS invoices_status_created_idx ON invoices(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_invoice_created_idx ON audit_events(invoice_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS users_role_status_idx ON users(role, status);

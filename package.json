@@ -8,6 +8,7 @@
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "demo:rehearsal": "tsx scripts/demo-rehearsal.ts",
     "deploy:workers": "npm run build && wrangler deploy",
     "migrate:neon": "tsx scripts/migrate-neon.ts"
   },

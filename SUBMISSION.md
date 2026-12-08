@@ -4,7 +4,7 @@
 **Date:** 2026-12-08<br />
 **Current deployment:** none. The former Worker was removed at the user's request; its Cloudflare D1 database remains preserved and unchanged. This branch adds an un-deployed Vercel/Neon adapter.<br />
 **Public repository:** [github.com/deepak-c04/niat-ledgerflow](https://github.com/deepak-c04/niat-ledgerflow)<br />
-**Demo recording:** [4:01 narrated MP4](outputs/ledgerflow-demo.mp4), recorded before the Worker was removed.
+**Historical demo recording:** [4:01 narrated MP4](outputs/ledgerflow-demo.mp4), recorded before the Worker was removed. It does not show this branch's new near-duplicate review behavior. Use the local judge path below for the current branch.
 
 ## Problem statement
 
@@ -16,7 +16,7 @@ The user goal is to verify an invoice. LedgerFlow shows a visible step-by-step t
 
 1. Extracts vendor, invoice, PO, date, currency, amount, bank-suffix, and confidence fields from an approved synthetic sample.
 2. Reads synthetic vendor and purchase-order records from the persistent database.
-3. Applies deterministic rules for required fields, confidence, arithmetic, dates, vendor/tax/bank identity, PO status and amount, and duplicates.
+3. Applies deterministic rules for required fields, confidence, arithmetic, dates, vendor/tax/bank identity, PO status and amount, exact duplicates, and corroborated near-duplicates. Exceptions carry invoice/reference field evidence and a human-review reason.
 4. Requests a short explanation of any flags. A failed explanation uses a labeled deterministic summary; a failed extraction leaves the sample pending and records the error.
 5. Routes exceptions or low confidence to manager review. A manager/admin must choose a decision and enter an audit reason.
 
@@ -29,6 +29,7 @@ Employee, manager, and admin permissions are enforced in the backend using signe
 - **Vercel AI Gateway:** uses OIDC and pins `nvidia/nemotron-3.5-lightning-free` with `providerOptions.gateway.only: ["nvidia"]`. It has no model/provider fallback or SDK retry, and bounds prompts to 12,000 characters and output to 400 tokens.
 - **Deterministic rules:** verify the model output and compute totals, flags, and routing.
 - **Shared request cap:** the database atomically enforces at most three analysis requests per user and eight globally per minute, in addition to the 20-call daily app limit.
+- **Race and retry controls:** analysis claims are atomic per invoice for ten minutes; completed analysis is served from storage; reviewer status changes use compare-and-set so concurrent decisions cannot both win.
 - **Audit trail:** records signup, analysis, role changes, and human decisions.
 
 ```mermaid
@@ -69,29 +70,45 @@ Neon's [Free tier](https://neon.com/pricing) was verified at $0/no card with 100
 
 The assigned references were checked on 2026-12-08: [Docling](https://github.com/docling-project/docling) and [invoice2data](https://github.com/invoice-x/invoice2data) identify MIT licenses. They informed background research only. No code, template, asset, or copied text from either was reused. No code from another team was used. See `package.json` and `package-lock.json` for this project's direct dependencies.
 
+## Judge pack
+
+### 30-second pitch
+
+LedgerFlow turns synthetic invoices into a reviewable decision packet. A server-side model extracts fields, deterministic rules compare vendor, purchase order, arithmetic, dates, and prior invoices, and the UI shows the evidence and reason for every exception. Backend roles control who can decide; a human approval is audited. The app has no payment or ledger-write action.
+
+### Three-minute reliable demo path
+
+This rehearsed path is local and synthetic. It does not contact a model, database, or hosted service. The recorded MP4 above predates the Worker removal and does not demonstrate this branch's new duplicate logic.
+
+1. **0:00–0:25 — Scope.** State that there is no hosted app and that the current demonstration is local, synthetic, and offline. Point to the hosted status and synthetic-only disclosure.
+2. **0:25–1:20 — Exception evidence.** Run `npm run demo:rehearsal`. Show the normalized vendor match, one-digit invoice-number difference, one-day date difference, matching currency/total, `near_duplicate_invoice`, field comparisons, human-review reason, escalated route, and `paymentAction: none`.
+3. **1:20–2:25 — Adversarial and workflow controls.** Run `npm test -- --reporter=verbose`. Highlight prompt injection, extraction retry, approval metadata ignored, rejected-invoice duplicate history, employee denial, manager reason/audit, cached analysis, and concurrent analysis/decision tests. These tests use in-memory fakes.
+4. **2:25–2:50 — Build evidence.** Run `npm run typecheck` and `npm run build`. Explain that the build emits the static client bundle; no live Vercel function is built or deployed here.
+5. **2:50–3:00 — Close.** “A duplicate signal asks a person to compare documents. AI explains extracted evidence; deterministic policy and the reviewer control the outcome. No payment is made.”
+
+### Three evidence-backed differentiators
+
+- **Corroborated duplicate review:** the deterministic fixture matrix flags four authored positive patterns (normalized exact match, one-character change, adjacent digit transposition, and same-date/same-amount match) and leaves two controls unflagged. This is a small test matrix, not a general accuracy benchmark.
+- **Evidence before action:** exception UI includes invoice/reference values, match/near/mismatch status, and a deterministic review reason. Tests cover total arithmetic, issue/due date ordering, PO limits, and prior-invoice comparison.
+- **No AI approval or race to decide:** parsed model output accepts only fields and confidence; employee approval is denied; manager approval requires a reason and audit event; cached analysis, per-invoice locking, and atomic reviewer updates have API tests, including concurrent calls.
+
+### Likely judge questions
+
+**“How do you avoid rejecting legitimate repeat invoices?”** A possible duplicate is a high-severity review flag, not an automatic rejection. The matcher normalizes vendor and invoice identifiers and requires corroborating date/amount signals for near matches; the UI exposes the comparison. The test matrix covers four constructed positive patterns and two controls only. Real-world false-positive and recall rates have not been measured.
+
+**“Can a prompt or model approve and pay an invoice?”** No. The parser drops model-suggested decisions, deterministic code assigns the route, backend role checks protect the decision endpoint, manager decisions require an audit reason, and no payment endpoint exists. This branch has not made a live model request or been deployed.
+
 ## Automated verification
 
-Final checks on this branch:
-
-- `npm test` — **passed: 22 tests across 4 files**. Coverage includes JWT/admin bootstrap and role/decision audit checks; exact synthetic fixture allowlisting and custom intake rejection; per-user and shared global quotas, including concurrent calls; fixed NVIDIA model/provider, no SDK retry, and AI failure handling; Neon placeholder conversion; repeatable migrations; missing-secret/no-network behavior; and sanitized database failures.
+- `npm test -- --reporter=verbose` — **passed: 30 tests across 4 files**. Includes normalized exact and near-duplicate cases with negative controls; field evidence for amount/date/PO differences; model approval metadata rejection; prompt-injection boundary; one transient extraction retry with no fallback; rejected-invoice duplicate history; employee denial; manager reason and audit; cached results; concurrent analysis claim and reviewer-decision races; role/bootstrap, quota, synthetic-only, Neon migration, missing-secret/offline, and sanitized-error coverage.
 - `npm run typecheck` — **passed** (`tsc --noEmit`).
-- `npm run build` — **passed** (Vite emitted the static client bundle). This does not claim a Vercel deployment or runtime function build.
-- `git diff --check` — passed after the documentation cleanup.
-- `.dev.vars` is ignored by Git; the existing `outputs/ledgerflow-demo.mp4` remains tracked and unchanged.
+- `npm run build` — **passed** (Vite emitted the static client bundle). This does not build or deploy a live Vercel function.
+- `npm run demo:rehearsal` — **passed**. The deterministic synthetic case reported `near_duplicate_invoice`, four field comparisons, manager review required, `route: escalated`, and `paymentAction: none`; the script identifies itself as offline with no AI inference.
+- `git diff --check` — **passed**.
+- Duplicate fixture evidence is bounded: four authored positive patterns (normalized exact, one-character change, adjacent transposition, same date/amount) and two negative controls. These tests do not establish a real-world error rate.
+- `.dev.vars` remains ignored by Git; the historical MP4 remains unchanged. No secrets, network calls, Cloudflare CLI, migrations, remote D1 query, Vercel CLI, Neon connection, or live AI request were used for these checks.
 
-Tests use in-memory/fake dependencies and make no external network requests. No Cloudflare CLI, migration, remote D1 query, Vercel CLI, Neon connection, or live AI request was used.
-
-## Timed demo script (3–5 minutes)
-
-The existing narration is approximately 4:01 and shows the Worker UI before removal. It does not show this Vercel adapter running.
-
-- **0:00–0:28 — Intro:** “LedgerFlow reviews synthetic invoices from intake through a human decision. There is no payment or ledger-write tool.”
-- **0:28–1:00 — Dashboard:** show pending, processed, and escalated counts, plus the synthetic-only safety notice.
-- **1:00–1:43 — Clean invoice:** show the extraction trace, vendor/PO match, arithmetic checks, and route to human review.
-- **1:43–2:19 — Exception case:** show a total mismatch, bank-suffix discrepancy, visible model explanation, and manager escalation.
-- **2:19–2:53 — Roles:** show employee, manager, and admin permissions and explain that the backend verifies each protected request.
-- **2:53–3:25 — Human decision:** request information with a reason and show the new review status; no payment occurs.
-- **3:25–4:01 — Audit:** show the recorded intake, analysis, role, and decision events. Close with: “AI organizes the evidence; deterministic checks verify it; people decide.”
+These checks use in-memory/fake dependencies where an API or database is needed. They verify the local adapter logic and static client, not hosted integration or live inference.
 
 ## Limitations
 

@@ -23,11 +23,21 @@ export interface InvoiceFields {
 
 export type FieldConfidence = Partial<Record<keyof InvoiceFields, number>>;
 
+export interface FieldEvidence {
+  field: string;
+  invoiceValue: string;
+  referenceLabel: string;
+  referenceValue: string;
+  comparison: "match" | "near" | "mismatch";
+}
+
 export interface ExceptionFlag {
   code: string;
   severity: Severity;
   title: string;
   detail: string;
+  evidence?: FieldEvidence[];
+  reviewReason?: string;
 }
 
 export interface VendorRecord {
@@ -302,6 +312,86 @@ function isRealIsoDate(value: string | null): boolean {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function datesWithinDays(left: string | null, right: string | null, days: number): boolean {
+  if (!isRealIsoDate(left) || !isRealIsoDate(right)) return false;
+  const difference = Math.abs(new Date(`${left}T00:00:00.000Z`).getTime() - new Date(`${right}T00:00:00.000Z`).getTime());
+  return difference <= days * 24 * 60 * 60 * 1000;
+}
+
+function normalizeCurrency(value: string | null): string {
+  return (value ?? "").trim().toUpperCase();
+}
+
+function amountsMatch(left: number | null, right: number | null, leftCurrency: string | null, rightCurrency: string | null): boolean {
+  return left !== null && right !== null && normalizeCurrency(leftCurrency) !== "" &&
+    normalizeCurrency(leftCurrency) === normalizeCurrency(rightCurrency) &&
+    Math.round(left * 100) === Math.round(right * 100);
+}
+
+function invoiceNumbersNear(left: string | null, right: string | null): boolean {
+  const a = normalizeName(left);
+  const b = normalizeName(right);
+  if (a.length < 6 || b.length < 6 || a === b || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    const mismatches: number[] = [];
+    for (let index = 0; index < a.length; index += 1) {
+      if (a[index] !== b[index]) mismatches.push(index);
+      if (mismatches.length > 2) return false;
+    }
+    if (mismatches.length === 1) return true;
+    return mismatches.length === 2 && mismatches[1] === mismatches[0] + 1 &&
+      a[mismatches[0]] === b[mismatches[1]] && a[mismatches[1]] === b[mismatches[0]];
+  }
+  const longer = a.length > b.length ? a : b;
+  const shorter = a.length > b.length ? b : a;
+  let longIndex = 0;
+  let shortIndex = 0;
+  let edits = 0;
+  while (shortIndex < shorter.length) {
+    if (longer[longIndex] === shorter[shortIndex]) {
+      longIndex += 1;
+      shortIndex += 1;
+    } else {
+      edits += 1;
+      longIndex += 1;
+      if (edits > 1) return false;
+    }
+  }
+  edits += longer.length - longIndex;
+  return edits === 1;
+}
+
+function comparisonEvidence(
+  field: string,
+  invoiceValue: string | number | null,
+  referenceLabel: string,
+  referenceValue: string | number | null,
+  comparison: FieldEvidence["comparison"],
+): FieldEvidence {
+  return {
+    field,
+    invoiceValue: String(invoiceValue ?? "Not provided"),
+    referenceLabel,
+    referenceValue: String(referenceValue ?? "Not provided"),
+    comparison,
+  };
+}
+
+function duplicateEvidence(current: InvoiceFields, prior: InvoiceFields, priorId: string, numberComparison: "match" | "near" | "mismatch"): FieldEvidence[] {
+  const currentTotal = current.total === null ? null : `${normalizeCurrency(current.currency)} ${current.total.toFixed(2)}`;
+  const priorTotal = prior.total === null ? null : `${normalizeCurrency(prior.currency)} ${prior.total.toFixed(2)}`;
+  return [
+    comparisonEvidence("Vendor", current.vendorName, `Prior invoice ${priorId}`, prior.vendorName, "match"),
+    comparisonEvidence("Invoice number", current.invoiceNumber, `Prior invoice ${priorId}`, prior.invoiceNumber, numberComparison),
+    comparisonEvidence("Issue date", current.issueDate, `Prior invoice ${priorId}`, prior.issueDate,
+      current.issueDate === prior.issueDate ? "match" : datesWithinDays(current.issueDate, prior.issueDate, 1) ? "near" : "mismatch"),
+    comparisonEvidence("Currency", current.currency, `Prior invoice ${priorId}`, prior.currency,
+      normalizeCurrency(current.currency) === normalizeCurrency(prior.currency) ? "match" : "mismatch"),
+    comparisonEvidence("Total", currentTotal, `Prior invoice ${priorId}`, priorTotal,
+      amountsMatch(current.total, prior.total, current.currency, prior.currency) ? "match" : "mismatch"),
+  ];
+}
+
 export function validateInvoice(
   fields: InvoiceFields,
   confidence: FieldConfidence,
@@ -334,13 +424,25 @@ export function validateInvoice(
   }
 
   if (fields.issueDate && !isRealIsoDate(fields.issueDate)) {
-    exceptions.push({ code: "invalid_issue_date", severity: "high", title: "Invalid invoice date", detail: `Issue date “${fields.issueDate}” is not a valid YYYY-MM-DD date.` });
+    exceptions.push({
+      code: "invalid_issue_date", severity: "high", title: "Invalid invoice date", detail: `Issue date “${fields.issueDate}” is not a valid YYYY-MM-DD date.`,
+      evidence: [comparisonEvidence("Issue date", fields.issueDate, "Required format", "YYYY-MM-DD", "mismatch")],
+      reviewReason: "Confirm the issue date from the source document before making a decision.",
+    });
   }
   if (fields.dueDate && !isRealIsoDate(fields.dueDate)) {
-    exceptions.push({ code: "invalid_due_date", severity: "high", title: "Invalid due date", detail: `Due date “${fields.dueDate}” is not a valid YYYY-MM-DD date.` });
+    exceptions.push({
+      code: "invalid_due_date", severity: "high", title: "Invalid due date", detail: `Due date “${fields.dueDate}” is not a valid YYYY-MM-DD date.`,
+      evidence: [comparisonEvidence("Due date", fields.dueDate, "Required format", "YYYY-MM-DD", "mismatch")],
+      reviewReason: "Confirm the due date from the source document before making a decision.",
+    });
   }
   if (isRealIsoDate(fields.issueDate) && isRealIsoDate(fields.dueDate) && fields.dueDate! < fields.issueDate!) {
-    exceptions.push({ code: "due_before_issue", severity: "high", title: "Due date is before issue date", detail: `The invoice is dated ${fields.issueDate}, but is due ${fields.dueDate}.` });
+    exceptions.push({
+      code: "due_before_issue", severity: "high", title: "Due date is before issue date", detail: `The invoice is dated ${fields.issueDate}, but is due ${fields.dueDate}.`,
+      evidence: [comparisonEvidence("Due date", fields.dueDate, "Issue date", fields.issueDate, "mismatch")],
+      reviewReason: "Check both dates against the source and request a corrected invoice if the order is wrong.",
+    });
   }
 
   if (fields.subtotal !== null && fields.taxAmount !== null && fields.total !== null) {
@@ -349,18 +451,34 @@ export function validateInvoice(
     if (fields.subtotal < 0 || fields.taxAmount < 0 || fields.total < 0) {
       exceptions.push({ code: "negative_amount", severity: "high", title: "Negative invoice amount", detail: "One or more extracted amounts are negative; confirm the source before review." });
     } else if (Math.abs(difference) > 0.01) {
-      exceptions.push({ code: "total_mismatch", severity: "high", title: "Total does not add up", detail: `Subtotal plus tax is ${fields.currency ?? ""} ${expected.toFixed(2)}, while the invoice total is ${fields.currency ?? ""} ${fields.total.toFixed(2)} (difference ${fields.currency ?? ""} ${difference.toFixed(2)}).` });
+      exceptions.push({
+        code: "total_mismatch", severity: "high", title: "Total does not add up", detail: `Subtotal plus tax is ${fields.currency ?? ""} ${expected.toFixed(2)}, while the invoice total is ${fields.currency ?? ""} ${fields.total.toFixed(2)} (difference ${fields.currency ?? ""} ${difference.toFixed(2)}).`,
+        evidence: [comparisonEvidence("Invoice total", `${fields.currency ?? ""} ${fields.total.toFixed(2)}`, "Calculated subtotal + tax", `${fields.currency ?? ""} ${expected.toFixed(2)}`, "mismatch")],
+        reviewReason: "Reconcile the invoice line items, tax, and stated total against the source before approval.",
+      });
     }
   }
 
   if (fields.vendorName && !vendor) {
-    exceptions.push({ code: "vendor_unmatched", severity: "high", title: "Vendor not in register", detail: `“${fields.vendorName}” did not match an active synthetic vendor record.` });
+    exceptions.push({
+      code: "vendor_unmatched", severity: "high", title: "Vendor not in register", detail: `“${fields.vendorName}” did not match an active synthetic vendor record.`,
+      evidence: [comparisonEvidence("Vendor", fields.vendorName, "Active vendor register", "No match", "mismatch")],
+      reviewReason: "Verify the supplier identity through the approved vendor onboarding process before approval.",
+    });
   }
   if (vendor && fields.vendorTaxId && fields.vendorTaxId.toLowerCase() !== vendor.tax_id.toLowerCase()) {
-    exceptions.push({ code: "tax_id_mismatch", severity: "high", title: "Vendor tax ID mismatch", detail: `Invoice shows ${fields.vendorTaxId}; vendor record shows ${vendor.tax_id}.` });
+    exceptions.push({
+      code: "tax_id_mismatch", severity: "high", title: "Vendor tax ID mismatch", detail: `Invoice shows ${fields.vendorTaxId}; vendor record shows ${vendor.tax_id}.`,
+      evidence: [comparisonEvidence("Vendor tax ID", fields.vendorTaxId, "Vendor record", vendor.tax_id, "mismatch")],
+      reviewReason: "Confirm the legal supplier identity and request a corrected document if the tax ID is wrong.",
+    });
   }
   if (vendor && fields.bankLast4 && fields.bankLast4 !== vendor.bank_last4) {
-    exceptions.push({ code: "bank_change", severity: "high", title: "Bank details differ", detail: `Invoice bank ending ${fields.bankLast4} differs from the vendor record ending ${vendor.bank_last4}.` });
+    exceptions.push({
+      code: "bank_change", severity: "high", title: "Bank details differ", detail: `Invoice bank ending ${fields.bankLast4} differs from the vendor record ending ${vendor.bank_last4}.`,
+      evidence: [comparisonEvidence("Bank account ending", fields.bankLast4, "Vendor record", vendor.bank_last4, "mismatch")],
+      reviewReason: "Verify bank detail changes through the approved out-of-band vendor process before approval.",
+    });
   }
 
   if (fields.purchaseOrderNumber) {
@@ -368,13 +486,25 @@ export function validateInvoice(
       exceptions.push({ code: "po_unmatched", severity: "high", title: "Purchase order not found", detail: `Purchase order ${fields.purchaseOrderNumber} was not found in the synthetic PO register.` });
     } else {
       if (vendor && purchaseOrder.vendor_id !== vendor.vendor_id) {
-        exceptions.push({ code: "po_vendor_mismatch", severity: "high", title: "Purchase order vendor mismatch", detail: `Purchase order ${purchaseOrder.po_number} belongs to a different vendor record.` });
+        exceptions.push({
+          code: "po_vendor_mismatch", severity: "high", title: "Purchase order vendor mismatch", detail: `Purchase order ${purchaseOrder.po_number} belongs to a different vendor record.`,
+          evidence: [comparisonEvidence("Vendor", vendor.name, `PO ${purchaseOrder.po_number}`, purchaseOrder.vendor_id, "mismatch")],
+          reviewReason: "Confirm that the invoice and purchase order belong to the same approved supplier.",
+        });
       }
-      if (fields.currency && fields.currency !== purchaseOrder.currency) {
-        exceptions.push({ code: "po_currency_mismatch", severity: "high", title: "Currency differs from purchase order", detail: `Invoice currency is ${fields.currency}; purchase order currency is ${purchaseOrder.currency}.` });
+      if (fields.currency && normalizeCurrency(fields.currency) !== normalizeCurrency(purchaseOrder.currency)) {
+        exceptions.push({
+          code: "po_currency_mismatch", severity: "high", title: "Currency differs from purchase order", detail: `Invoice currency is ${fields.currency}; purchase order currency is ${purchaseOrder.currency}.`,
+          evidence: [comparisonEvidence("Currency", fields.currency, `PO ${purchaseOrder.po_number}`, purchaseOrder.currency, "mismatch")],
+          reviewReason: "Confirm the contract currency and obtain an approved PO correction if needed.",
+        });
       }
       if (fields.total !== null && fields.total > purchaseOrder.amount) {
-        exceptions.push({ code: "po_amount_exceeded", severity: "high", title: "Invoice exceeds purchase order", detail: `Invoice total ${fields.currency ?? ""} ${fields.total.toFixed(2)} exceeds PO ${purchaseOrder.po_number} amount ${purchaseOrder.currency} ${purchaseOrder.amount.toFixed(2)}.` });
+        exceptions.push({
+          code: "po_amount_exceeded", severity: "high", title: "Invoice exceeds purchase order", detail: `Invoice total ${fields.currency ?? ""} ${fields.total.toFixed(2)} exceeds PO ${purchaseOrder.po_number} amount ${purchaseOrder.currency} ${purchaseOrder.amount.toFixed(2)}.`,
+          evidence: [comparisonEvidence("Invoice total", `${fields.currency ?? ""} ${fields.total.toFixed(2)}`, `PO ${purchaseOrder.po_number} amount`, `${purchaseOrder.currency} ${purchaseOrder.amount.toFixed(2)}`, "mismatch")],
+          reviewReason: "Reconcile the billed amount with the authorized PO and obtain documented approval for any change.",
+        });
       }
       if (purchaseOrder.status !== "open") {
         exceptions.push({ code: "po_not_open", severity: "medium", title: "Purchase order is not open", detail: `Purchase order ${purchaseOrder.po_number} has status “${purchaseOrder.status}”.` });
@@ -382,19 +512,39 @@ export function validateInvoice(
     }
   }
 
-  if (fields.invoiceNumber && vendor) {
-    const vendorNames = [vendor.name, ...parseStoredObject<string[]>(vendor.aliases_json, [])].map(normalizeName);
-    const duplicate = existing.find((candidate) => {
-      if (candidate.id === "") return false;
-      const other = candidate.fields;
-      return Boolean(
-        other && other.invoiceNumber && other.vendorName &&
-        normalizeName(other.invoiceNumber) === normalizeName(fields.invoiceNumber) &&
-        vendorNames.includes(normalizeName(other.vendorName)),
-      );
-    });
-    if (duplicate) {
-      exceptions.push({ code: "duplicate_invoice", severity: "high", title: "Possible duplicate invoice", detail: `This vendor and invoice number already appear on ${duplicate.id}.` });
+  if (fields.invoiceNumber && fields.vendorName) {
+    const currentVendorNames = (vendor
+      ? [vendor.name, ...parseStoredObject<string[]>(vendor.aliases_json, [])]
+      : [fields.vendorName]).map(normalizeName);
+    const sameVendor = (other: InvoiceFields) => Boolean(other.vendorName && currentVendorNames.includes(normalizeName(other.vendorName)));
+    const exact = existing.find((candidate) => candidate.id && candidate.fields && candidate.fields.invoiceNumber &&
+      sameVendor(candidate.fields) && normalizeName(candidate.fields.invoiceNumber) === normalizeName(fields.invoiceNumber));
+    if (exact?.fields) {
+      exceptions.push({
+        code: "duplicate_invoice", severity: "high", title: "Possible duplicate invoice",
+        detail: `Normalized vendor and invoice number match prior record ${exact.id}. Date and amount comparisons are shown as evidence.`,
+        evidence: duplicateEvidence(fields, exact.fields, exact.id, "match"),
+        reviewReason: "Compare both source documents and confirm whether they are the same payable obligation before approval.",
+      });
+    } else {
+      const near = existing.find((candidate) => {
+        const other = candidate.fields;
+        if (!candidate.id || !other || !sameVendor(other)) return false;
+        const numberNear = invoiceNumbersNear(fields.invoiceNumber, other.invoiceNumber);
+        const dateNear = datesWithinDays(fields.issueDate, other.issueDate, 1);
+        const amountMatch = amountsMatch(fields.total, other.total, fields.currency, other.currency);
+        const dateAndAmountMatch = datesWithinDays(fields.issueDate, other.issueDate, 0) && amountMatch;
+        return (numberNear && (dateNear || amountMatch)) || dateAndAmountMatch;
+      });
+      if (near?.fields) {
+        const numberComparison = invoiceNumbersNear(fields.invoiceNumber, near.fields.invoiceNumber) ? "near" : "mismatch";
+        exceptions.push({
+          code: "near_duplicate_invoice", severity: "high", title: "Possible near-duplicate invoice",
+          detail: `Vendor and multiple invoice signals match prior record ${near.id}. Review the field comparison before deciding.`,
+          evidence: duplicateEvidence(fields, near.fields, near.id, numberComparison),
+          reviewReason: "Compare the source invoice with the prior record and confirm whether they are the same payable obligation before approval.",
+        });
+      }
     }
   }
 
