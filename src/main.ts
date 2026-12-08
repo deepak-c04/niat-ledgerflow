@@ -369,6 +369,7 @@ function bindEvents(): void {
       sessionStorage.removeItem("ledgerflow-token");
       state.token = null;
       state.user = null;
+      state.authMode = "login";
       state.view = "queue";
       state.error = null;
       state.events = [];
