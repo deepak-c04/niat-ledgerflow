@@ -4,6 +4,44 @@
 
 The public production alias is [https://ledgerflow-niat.vercel.app](https://ledgerflow-niat.vercel.app), latest deployment `dpl_AQp47SeN3zYXbkJQbL2JzHMd2cnp`. Root and health return 200, employee signup returns 200, and listing the four bundled synthetic fixtures returns 200. One hosted analysis request returned 503 at the pinned NVIDIA route with no invoice result. The first deployment allowed at most one same-provider transient retry, but the sanitized response does not reveal whether it occurred; no further analysis request was submitted, and the latest deployment disables hosted retries. The temporary Claimable Neon database expires 2026-12-11 14:25:31 UTC and is limited to 100 MB storage and 1 GB transfer. The current local checks are 36 tests plus passing typecheck and build. Do not present this as a successful hosted AI workflow.
 
+## Four-minute narration for a refreshed recording
+
+Target: about 4:10, including screen transitions. This script describes the verified local workflow and ends with the current hosted status. Use synthetic data only.
+
+### 0:00–0:25 — Problem and solution
+
+“Finance teams have to check invoices against vendors and purchase orders, catch math errors and duplicates, and make sure a person reviews exceptions. LedgerFlow puts those steps in one visible workflow. AI extracts the fields; deterministic rules check the evidence; an authorized human makes the decision. The app never sends a payment or writes to an accounting ledger.”
+
+### 0:25–0:50 — Scope
+
+“Everything in this walkthrough is synthetic. This screen recording uses local Qwen through Ollama and a local in-memory database. It demonstrates the local workflow, not hosted AI. The public app is available, but its hosted model check returned an error; I’ll show that status at the end.”
+
+### 0:50–1:20 — Dashboard and intake
+
+“I’m signed in as an employee. The dashboard separates pending, processed, and escalated invoices. I’ll add a synthetic Oak and Ember invoice. LedgerFlow creates a new invoice record, so this does not overwrite the bundled example or any real company record.”
+
+### 1:20–1:55 — Extraction and tool trace
+
+“Local Qwen extracts the supplier, invoice number, purchase order, dates, currency, and totals, with confidence for each field. The trace shows the goal, the model call, the vendor and purchase-order reads, and the deterministic checks. The model can supply fields and an explanation, but it cannot choose an approval.”
+
+### 1:55–2:35 — Exception evidence
+
+“This invoice is close to a prior synthetic invoice. The vendor, currency, and total match. The invoice number differs by one digit, and the issue date is one day away. LedgerFlow labels each comparison and gives a review reason. It marks a possible duplicate for human review; it does not reject the invoice automatically.”
+
+### 2:35–3:10 — Role boundary and decision
+
+“As an employee, I cannot make this decision. That restriction is enforced by the API, not just by hiding a button. A manager reviews the same evidence, enters a reason, and records the decision. This changes the review status only.”
+
+### 3:10–3:40 — Audit and replay
+
+“The audit trail records who decided, the reason, and the invoice. Replaying the same decision returns HTTP 409, and the audit still shows one approval event. That protects the workflow from duplicate decisions.”
+
+### 3:40–4:10 — Honest service status
+
+“The local workflow is covered by 36 automated tests, and typecheck and production builds pass. The public app’s root, health, employee signup, and four synthetic examples return successfully. One hosted analysis request returned HTTP 503 from the pinned NVIDIA route, so there is no hosted extraction result to show. The deployed app does not retry hosted requests or fall back to another provider. NVIDIA says this free, trial-only route logs prompts and outputs, so use only synthetic examples. The hosted end-to-end AI workflow is not yet verified.”
+
+The existing 3:06 MP4 below is a historical local recording; it has older narration and an end card showing 34 tests. Record a new cut to use the script above, or clearly label the existing cut as historical.
+
 ## Recording
 
 [Play the 3:06 narrated UI walkthrough](outputs/ledgerflow-ui-demo.mp4). It was captured with Playwright's page-level `recordVideo` at 1280×720 from the rendered LedgerFlow app, not from a desktop screenshot or a slide sequence.

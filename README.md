@@ -1,6 +1,8 @@
 # LedgerFlow
 
-LedgerFlow is a review-first invoice workflow. A server-side model extracts fields from synthetic invoice samples, a persistent database supplies vendor and purchase-order records, deterministic rules check the evidence, and an authorized human records the outcome. Payments and ledger writes are not connected.
+**Problem:** Finance teams manually cross-check invoices with vendor and purchase-order records, catch duplicates and mismatches, and route exceptions for approval.
+
+**Solution:** LedgerFlow uses AI to extract synthetic invoice fields, deterministic checks to show evidence-backed exceptions, and role-gated human review—never payment execution.
 
 **Hosted app:** [ledgerflow-niat.vercel.app](https://ledgerflow-niat.vercel.app), deployed to the existing Vercel Hobby project on 2026-12-08. The public root and `/api/health` return HTTP 200; hosted signup returns 200 as employee-only and the API lists four synthetic fixtures. One analysis request for the built-in sample returned HTTP 503 because the pinned NVIDIA route was unavailable; no invoice extraction result was returned and no fallback provider was used. The hosted deployment is partial, not a verified end-to-end AI workflow. The former Cloudflare Worker was removed at the user's request; its D1 database remains preserved and unchanged.
 
