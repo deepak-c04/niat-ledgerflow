@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   aiResponseText,
   countInvoices,
+  normalizeName,
   parseModelOutput,
   recommendationFor,
+  resolveVendor,
   routeFor,
   validateInvoice,
   type InvoiceFields,
@@ -151,6 +153,115 @@ describe("deterministic invoice checks", () => {
       { id: "different-vendor", fields: otherVendor },
     ]);
     expect(controls.some((item) => item.code === "near_duplicate_invoice" || item.code === "duplicate_invoice")).toBe(false);
+  });
+
+  it("keeps near-match normalization inside vendor, identifier, date, currency, and cent boundaries", () => {
+    const cases: Array<{ name: string; current: Partial<InvoiceFields>; prior: Partial<InvoiceFields>; expected: boolean }> = [
+      { name: "one substitution", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20" }, expected: true },
+      { name: "adjacent transposition", current: {}, prior: { invoiceNumber: "OES-2026-1024", issueDate: "2026-12-20" }, expected: true },
+      { name: "one insertion", current: {}, prior: { invoiceNumber: "OES-2026-10420", issueDate: "2026-12-20" }, expected: true },
+      { name: "one deletion", current: {}, prior: { invoiceNumber: "OES-2026-142", issueDate: "2026-12-20" }, expected: true },
+      { name: "two substitutions", current: {}, prior: { invoiceNumber: "OES-2026-2043", issueDate: "2026-11-03", total: 561.61 }, expected: false },
+      { name: "five-character identifier", current: { invoiceNumber: "AB123" }, prior: { invoiceNumber: "AB124", issueDate: "2026-12-20", total: 561.61 }, expected: false },
+      { name: "one-day date boundary", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-11-03", total: 600 }, expected: true },
+      { name: "two-day date boundary", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-11-04", total: 600 }, expected: false },
+      { name: "one-cent amount difference", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20", total: 561.61 }, expected: false },
+      { name: "sub-cent amount rounds to same cent", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20", total: 561.604 }, expected: true },
+      { name: "currency case and spaces normalize", current: { currency: " usd " }, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20", currency: "USD" }, expected: true },
+      { name: "different currency does not corroborate amount", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20", currency: "EUR" }, expected: false },
+      { name: "different vendor does not match", current: {}, prior: { invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20", vendorName: "Oakstone Studio" }, expected: false },
+    ];
+
+    for (const testCase of cases) {
+      const current = { ...cleanFields, ...testCase.current };
+      const prior = { ...cleanFields, ...testCase.prior };
+      const flagged = validateInvoice(current, highConfidence, vendor, po, [{ id: testCase.name, fields: prior }])
+        .some((item) => item.code === "near_duplicate_invoice");
+      expect(flagged, testCase.name).toBe(testCase.expected);
+    }
+  });
+
+  it("does not treat empty normalized vendor or invoice identifiers as matches", () => {
+    const currentEmptyVendor = { ...cleanFields, vendorName: "---", issueDate: "2026-11-02", total: 561.6 };
+    const priorEmptyVendor = { ...cleanFields, vendorName: "...", issueDate: "2026-12-20", total: 600 };
+    const emptyVendor = validateInvoice(currentEmptyVendor, highConfidence, null, null, [{ id: "empty-vendor", fields: priorEmptyVendor }]);
+    expect(emptyVendor.some((item) => item.code === "duplicate_invoice" || item.code === "near_duplicate_invoice")).toBe(false);
+
+    const currentEmptyNumber = { ...cleanFields, invoiceNumber: "---", issueDate: "2026-11-02", total: 561.6 };
+    const priorEmptyNumber = { ...cleanFields, invoiceNumber: "...", issueDate: "2026-12-20", total: 600 };
+    const emptyNumber = validateInvoice(currentEmptyNumber, highConfidence, vendor, po, [{ id: "empty-number", fields: priorEmptyNumber }]);
+    expect(emptyNumber.some((item) => item.code === "duplicate_invoice" || item.code === "near_duplicate_invoice")).toBe(false);
+  });
+
+  it("marks missing comparison fields unavailable instead of matched", () => {
+    const noCurrency = validateInvoice(
+      { ...cleanFields, issueDate: "2026-11-02", currency: null },
+      highConfidence,
+      vendor,
+      po,
+      [{ id: "no-currency-prior", fields: { ...cleanFields, invoiceNumber: "OES-2026-1043", issueDate: "2026-11-03", currency: null } }],
+    ).find((item) => item.code === "near_duplicate_invoice");
+    expect(noCurrency?.evidence?.find((item) => item.field === "Invoice number")?.comparison).toBe("near");
+    expect(noCurrency?.evidence?.find((item) => item.field === "Issue date")?.comparison).toBe("near");
+    expect(noCurrency?.evidence?.find((item) => item.field === "Currency")?.comparison).toBe("unavailable");
+    expect(noCurrency?.evidence?.find((item) => item.field === "Total")?.comparison).toBe("unavailable");
+
+    const noDate = validateInvoice(
+      { ...cleanFields, issueDate: null },
+      highConfidence,
+      vendor,
+      po,
+      [{ id: "no-date-prior", fields: { ...cleanFields, invoiceNumber: "OES-2026-1043", issueDate: null } }],
+    ).find((item) => item.code === "near_duplicate_invoice");
+    expect(noDate?.evidence?.find((item) => item.field === "Issue date")?.comparison).toBe("unavailable");
+  });
+
+  it("labels a duplicate field as matched only when its normalized evidence agrees", () => {
+    const cases: Array<{ current: InvoiceFields; prior: InvoiceFields }> = [
+      { current: { ...cleanFields, invoiceNumber: "oes.2026/1042" }, prior: { ...cleanFields, vendorName: "Oak & Ember Studio", invoiceNumber: "OES / 2026-1042" } },
+      { current: cleanFields, prior: { ...cleanFields, invoiceNumber: "OES-2026-1043", issueDate: "2026-12-20" } },
+      { current: cleanFields, prior: { ...cleanFields, invoiceNumber: "UNRELATED-2026-9910" } },
+      { current: { ...cleanFields, currency: null }, prior: { ...cleanFields, invoiceNumber: "OES-2026-1043", issueDate: "2026-11-03", currency: null } },
+      { current: { ...cleanFields, issueDate: null }, prior: { ...cleanFields, invoiceNumber: "OES-2026-1043", issueDate: null } },
+    ];
+    const isValidDate = (value: string | null): boolean => {
+      if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    };
+
+    for (const { current, prior } of cases) {
+      const duplicate = validateInvoice(current, highConfidence, vendor, po, [{ id: "evidence-oracle", fields: prior }])
+        .find((item) => item.code === "duplicate_invoice" || item.code === "near_duplicate_invoice");
+      expect(duplicate).toBeDefined();
+      for (const item of duplicate?.evidence ?? []) {
+        if (item.comparison !== "match") continue;
+        if (item.field === "Vendor") {
+          const currentVendor = resolveVendor(current, [vendor]);
+          const priorVendor = resolveVendor(prior, [vendor]);
+          expect(currentVendor?.vendor_id).toBeDefined();
+          expect(currentVendor?.vendor_id).toBe(priorVendor?.vendor_id);
+        } else if (item.field === "Invoice number") {
+          const currentNumber = normalizeName(current.invoiceNumber);
+          const priorNumber = normalizeName(prior.invoiceNumber);
+          expect(currentNumber).not.toBe("");
+          expect(currentNumber).toBe(priorNumber);
+        } else if (item.field === "Issue date") {
+          expect(isValidDate(current.issueDate)).toBe(true);
+          expect(current.issueDate).toBe(prior.issueDate);
+        } else if (item.field === "Currency") {
+          const currentCurrency = current.currency?.trim().toUpperCase() ?? "";
+          expect(currentCurrency).not.toBe("");
+          expect(currentCurrency).toBe(prior.currency?.trim().toUpperCase());
+        } else if (item.field === "Total") {
+          expect(current.total).not.toBeNull();
+          expect(prior.total).not.toBeNull();
+          expect(current.currency?.trim()).toBeTruthy();
+          expect(current.currency?.trim().toUpperCase()).toBe(prior.currency?.trim().toUpperCase());
+          expect(Math.round(current.total! * 100)).toBe(Math.round(prior.total! * 100));
+        }
+      }
+    }
   });
 
   it("normalizes currency case when comparing invoice and purchase-order policy", () => {

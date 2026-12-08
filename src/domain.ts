@@ -28,7 +28,7 @@ export interface FieldEvidence {
   invoiceValue: string;
   referenceLabel: string;
   referenceValue: string;
-  comparison: "match" | "near" | "mismatch";
+  comparison: "match" | "near" | "mismatch" | "unavailable";
 }
 
 export interface ExceptionFlag {
@@ -331,7 +331,7 @@ function amountsMatch(left: number | null, right: number | null, leftCurrency: s
 function invoiceNumbersNear(left: string | null, right: string | null): boolean {
   const a = normalizeName(left);
   const b = normalizeName(right);
-  if (a.length < 6 || b.length < 6 || a === b || Math.abs(a.length - b.length) > 1) return false;
+  if (!a || !b || a.length < 6 || b.length < 6 || a === b || Math.abs(a.length - b.length) > 1) return false;
   if (a.length === b.length) {
     const mismatches: number[] = [];
     for (let index = 0; index < a.length; index += 1) {
@@ -377,18 +377,53 @@ function comparisonEvidence(
   };
 }
 
-function duplicateEvidence(current: InvoiceFields, prior: InvoiceFields, priorId: string, numberComparison: "match" | "near" | "mismatch"): FieldEvidence[] {
-  const currentTotal = current.total === null ? null : `${normalizeCurrency(current.currency)} ${current.total.toFixed(2)}`;
-  const priorTotal = prior.total === null ? null : `${normalizeCurrency(prior.currency)} ${prior.total.toFixed(2)}`;
+function compareInvoiceNumber(left: string | null, right: string | null): FieldEvidence["comparison"] {
+  const normalizedLeft = normalizeName(left);
+  const normalizedRight = normalizeName(right);
+  if (!normalizedLeft || !normalizedRight) return "unavailable";
+  if (normalizedLeft === normalizedRight) return "match";
+  return invoiceNumbersNear(left, right) ? "near" : "mismatch";
+}
+
+function compareIssueDate(left: string | null, right: string | null): FieldEvidence["comparison"] {
+  if (!isRealIsoDate(left) || !isRealIsoDate(right)) return "unavailable";
+  if (left === right) return "match";
+  return datesWithinDays(left, right, 1) ? "near" : "mismatch";
+}
+
+function compareCurrency(left: string | null, right: string | null): FieldEvidence["comparison"] {
+  const normalizedLeft = normalizeCurrency(left);
+  const normalizedRight = normalizeCurrency(right);
+  if (!normalizedLeft || !normalizedRight) return "unavailable";
+  return normalizedLeft === normalizedRight ? "match" : "mismatch";
+}
+
+function compareTotal(current: InvoiceFields, prior: InvoiceFields): FieldEvidence["comparison"] {
+  if (current.total === null || prior.total === null || !normalizeCurrency(current.currency) || !normalizeCurrency(prior.currency)) {
+    return "unavailable";
+  }
+  return amountsMatch(current.total, prior.total, current.currency, prior.currency) ? "match" : "mismatch";
+}
+
+function formatTotal(total: number | null, currency: string | null): string | null {
+  if (total === null) return null;
+  const normalizedCurrency = normalizeCurrency(currency);
+  return normalizedCurrency ? `${normalizedCurrency} ${total.toFixed(2)}` : total.toFixed(2);
+}
+
+function duplicateEvidence(current: InvoiceFields, prior: InvoiceFields, priorId: string): FieldEvidence[] {
+  const currentTotal = formatTotal(current.total, current.currency);
+  const priorTotal = formatTotal(prior.total, prior.currency);
   return [
     comparisonEvidence("Vendor", current.vendorName, `Prior invoice ${priorId}`, prior.vendorName, "match"),
-    comparisonEvidence("Invoice number", current.invoiceNumber, `Prior invoice ${priorId}`, prior.invoiceNumber, numberComparison),
+    comparisonEvidence("Invoice number", current.invoiceNumber, `Prior invoice ${priorId}`, prior.invoiceNumber,
+      compareInvoiceNumber(current.invoiceNumber, prior.invoiceNumber)),
     comparisonEvidence("Issue date", current.issueDate, `Prior invoice ${priorId}`, prior.issueDate,
-      current.issueDate === prior.issueDate ? "match" : datesWithinDays(current.issueDate, prior.issueDate, 1) ? "near" : "mismatch"),
+      compareIssueDate(current.issueDate, prior.issueDate)),
     comparisonEvidence("Currency", current.currency, `Prior invoice ${priorId}`, prior.currency,
-      normalizeCurrency(current.currency) === normalizeCurrency(prior.currency) ? "match" : "mismatch"),
+      compareCurrency(current.currency, prior.currency)),
     comparisonEvidence("Total", currentTotal, `Prior invoice ${priorId}`, priorTotal,
-      amountsMatch(current.total, prior.total, current.currency, prior.currency) ? "match" : "mismatch"),
+      compareTotal(current, prior)),
   ];
 }
 
@@ -513,20 +548,28 @@ export function validateInvoice(
   }
 
   if (fields.invoiceNumber && fields.vendorName) {
+    const currentVendorName = normalizeName(fields.vendorName);
     const currentVendorNames = (vendor
       ? [vendor.name, ...parseStoredObject<string[]>(vendor.aliases_json, [])]
-      : [fields.vendorName]).map(normalizeName);
-    const sameVendor = (other: InvoiceFields) => Boolean(other.vendorName && currentVendorNames.includes(normalizeName(other.vendorName)));
-    const exact = existing.find((candidate) => candidate.id && candidate.fields && candidate.fields.invoiceNumber &&
-      sameVendor(candidate.fields) && normalizeName(candidate.fields.invoiceNumber) === normalizeName(fields.invoiceNumber));
+      : [fields.vendorName]).map(normalizeName).filter(Boolean);
+    const currentVendorVerified = Boolean(currentVendorName && currentVendorNames.includes(currentVendorName));
+    const currentInvoiceNumber = normalizeName(fields.invoiceNumber);
+    const sameVendor = (other: InvoiceFields) => {
+      const normalizedVendor = normalizeName(other.vendorName);
+      return currentVendorVerified && normalizedVendor !== "" && currentVendorNames.includes(normalizedVendor);
+    };
+    const exact = currentInvoiceNumber && currentVendorVerified ? existing.find((candidate) => {
+      const priorInvoiceNumber = normalizeName(candidate.fields?.invoiceNumber);
+      return Boolean(candidate.id && candidate.fields && priorInvoiceNumber && sameVendor(candidate.fields) && priorInvoiceNumber === currentInvoiceNumber);
+    }) : undefined;
     if (exact?.fields) {
       exceptions.push({
         code: "duplicate_invoice", severity: "high", title: "Possible duplicate invoice",
         detail: `Normalized vendor and invoice number match prior record ${exact.id}. Date and amount comparisons are shown as evidence.`,
-        evidence: duplicateEvidence(fields, exact.fields, exact.id, "match"),
+        evidence: duplicateEvidence(fields, exact.fields, exact.id),
         reviewReason: "Compare both source documents and confirm whether they are the same payable obligation before approval.",
       });
-    } else {
+    } else if (currentInvoiceNumber && currentVendorVerified) {
       const near = existing.find((candidate) => {
         const other = candidate.fields;
         if (!candidate.id || !other || !sameVendor(other)) return false;
@@ -537,11 +580,10 @@ export function validateInvoice(
         return (numberNear && (dateNear || amountMatch)) || dateAndAmountMatch;
       });
       if (near?.fields) {
-        const numberComparison = invoiceNumbersNear(fields.invoiceNumber, near.fields.invoiceNumber) ? "near" : "mismatch";
         exceptions.push({
           code: "near_duplicate_invoice", severity: "high", title: "Possible near-duplicate invoice",
           detail: `Vendor and multiple invoice signals match prior record ${near.id}. Review the field comparison before deciding.`,
-          evidence: duplicateEvidence(fields, near.fields, near.id, numberComparison),
+          evidence: duplicateEvidence(fields, near.fields, near.id),
           reviewReason: "Compare the source invoice with the prior record and confirm whether they are the same payable obligation before approval.",
         });
       }

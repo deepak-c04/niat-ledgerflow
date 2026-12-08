@@ -263,6 +263,9 @@ describe("backend JWT roles", () => {
     expect(managerDecision.status).toBe(200);
     expect(db.invoices.get("invoice-manager")?.status).toBe("approved");
     expect(db.events.some((event) => event.action === "invoice.approved" && event.actor === "audit.worker" && event.reason === "Vendor and purchase order verified.")).toBe(true);
+    const replayedApproval = await handleApi(request("/api/invoices/invoice-manager/decision", "POST", { decision: "approve", reason: "Vendor and purchase order verified." }, manager.token), env);
+    expect(replayedApproval.status).toBe(409);
+    expect(db.events.filter((event) => event.invoice_id === "invoice-manager" && event.action === "invoice.approved")).toHaveLength(1);
 
     const adminDecision = await handleApi(request("/api/invoices/invoice-admin/decision", "POST", { decision: "request_information", reason: "Confirm corrected tax detail." }, admin.token), env);
     expect(adminDecision.status).toBe(200);
