@@ -153,7 +153,7 @@ function textField(label: string, value: string | null, confidence?: number): st
 
 function renderFields(invoice: InvoiceRecord): string {
   const fields = invoice.fields;
-  if (!fields) return `<div class="empty-fields"><span class="sparkle">✦</span><strong>Fields appear here after extraction</strong><p>LedgerFlow sends the synthetic invoice text from the server to Workers AI, then checks the returned values.</p></div>`;
+  if (!fields) return `<div class="empty-fields"><span class="sparkle">✦</span><strong>Fields appear here after extraction</strong><p>LedgerFlow sends the synthetic invoice text to ${escapeHtml(state.health?.aiProvider ?? "the configured model")}, then checks the returned values.</p></div>`;
   const conf = invoice.confidence;
   const confidence = (key: keyof InvoiceFields) => conf[key];
   return `<div class="fields-grid">
@@ -398,6 +398,7 @@ function bindEvents(): void {
         method: "POST",
         body: JSON.stringify({ title: data.get("title"), sourceText: data.get("sourceText") }),
       });
+      state.busy = false;
       state.selectedId = result.invoice.id;
       state.newIntakeOpen = false;
       await refresh();
