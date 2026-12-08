@@ -4,11 +4,11 @@
 
 **Date:** 2026-12-08
 
-**Public application:** [ledgerflow-niat-20261208.laxmideepakc.workers.dev](https://ledgerflow-niat-20261208.laxmideepakc.workers.dev)
+**Hosted application:** Not currently deployed. The Worker was removed at the user's request on 2026-12-08; the D1 database is preserved and unchanged.
 
 **Public source repository:** [github.com/deepak-c04/niat-ledgerflow](https://github.com/deepak-c04/niat-ledgerflow)
 
-**Demo video:** [4:01 narrated recording](outputs/ledgerflow-demo.mp4), captured from the deployed Worker
+**Demo video:** [4:01 narrated recording](outputs/ledgerflow-demo.mp4), captured before Worker removal
 
 ## Problem statement
 
@@ -74,17 +74,19 @@ The initial implementation checks on 2026-12-08 produced:
 
 ## Deployment and live verification
 
-Deployment URL: https://ledgerflow-niat-20261208.laxmideepakc.workers.dev
+Former Worker URL (removed): `https://ledgerflow-niat-20261208.laxmideepakc.workers.dev`
 
-**Cost status:** The Worker remains live. Cloudflare reports `standard` for both the account default and the deployed Worker’s usage model. Current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) says Standard is available to Workers Paid accounts, whose minimum is $5/month per account. The subscriptions API returned no entries, which is inconclusive; no-cost deployment is **not verified**, and possible paid metering remains unresolved. No billing, plan, usage-model, or deployment changes were made for this review.
+**Deployment status:** The Worker was removed at the user's request on 2026-12-08; no app is currently deployed. The D1 database `ledgerflow-niat-20261208` remains preserved and was not changed or deleted.
 
-Full live verification on Worker version `c50814d7-085c-403c-b46f-47f3ab20055e`: health and auth; synthetic Oak & Ember and BluePeak extraction/explanation; deterministic total and bank-suffix flags; D1-backed duplicate escalation; first-admin bootstrap; employee registration and authorization denial; manager promotion; stale-token rejection; required decision reason; and a persisted audit event. The manager approved a clean invoice and requested information on an exception. No payment action exists.
+**Cost status before removal:** Cloudflare reported `standard` for both the account default and the Worker’s usage model. Current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) says Standard is available to Workers Paid accounts, whose minimum is $5/month per account. The subscriptions API returned no entries, which is inconclusive; no-cost deployment was **not verified**, and possible paid metering remained unresolved. No billing, plan, or usage-model change was made.
 
-After the recording, temporary test accounts and their 30 audit events were removed, and all four synthetic invoices were reset to pending. The bootstrap secret was deleted. Current Worker version `8adb3650-9a6d-409f-afd2-35f3ab368f6e` returns `authConfigured: true`, `aiConfigured: true`, `adminBootstrapConfigured: false`, and model `@cf/zai-org/glm-4.7-flash`. A current-version smoke check returned 200 for employee registration, login, and synthetic Oak & Ember extraction (processed; invoice `OES-2026-1042`; PO `PO-4102`; total 561.60; zero exceptions). An employee approval attempt returned 403. The temporary user/invoice were removed afterward. Current app-level model quota: 9 calls remaining for the UTC day. Current D1 counts: 0 users, 4 invoices (all pending), 3 vendors, 3 purchase orders, 0 audit events, 0 auth-attempt rows, and 1 retained AI-usage row (11 calls used).
+Full live verification before Worker removal on version `c50814d7-085c-403c-b46f-47f3ab20055e`: health and auth; synthetic Oak & Ember and BluePeak extraction/explanation; deterministic total and bank-suffix flags; D1-backed duplicate escalation; first-admin bootstrap; employee registration and authorization denial; manager promotion; stale-token rejection; required decision reason; and a persisted audit event. The manager approved a clean invoice and requested information on an exception. No payment action exists.
+
+After the recording, temporary test accounts and their 30 audit events were removed, and all four synthetic invoices were reset to pending. The bootstrap secret was deleted. The last deployed Worker version `8adb3650-9a6d-409f-afd2-35f3ab368f6e` returned `authConfigured: true`, `aiConfigured: true`, `adminBootstrapConfigured: false`, and model `@cf/zai-org/glm-4.7-flash`. A smoke check on that version returned 200 for employee registration, login, and synthetic Oak & Ember extraction (processed; invoice `OES-2026-1042`; PO `PO-4102`; total 561.60; zero exceptions). An employee approval attempt returned 403. The temporary user/invoice were removed afterward. At the last pre-removal health check, 9 app-level model calls remained for the UTC day. The last reported D1 counts were 0 users, 4 invoices (all pending), 3 vendors, 3 purchase orders, 0 audit events, 0 auth-attempt rows, and 1 retained AI-usage row (11 calls used). D1 was preserved when the Worker was removed.
 
 ## Timed demo script (3–5 minutes)
 
-**Actual length: 4:00.6.** The recording shows the deployed app with narration and on-screen captions. Temporary account names are masked; passwords, tokens, and runtime secrets are not shown.
+**Actual length: 4:00.6.** The recording shows the app as it appeared before Worker removal, with narration and on-screen captions. Temporary account names are masked; passwords, tokens, and runtime secrets are not shown.
 
 - **0:00–0:28 — Intro:** “LedgerFlow reviews synthetic invoices from intake through a human decision. There is no payment or ledger-write tool.”
 - **0:28–1:00 — Dashboard:** Sign in to the temporary demo account and show pending, processed, and escalated counts with the synthetic-only notice.
@@ -99,6 +101,6 @@ After the recording, temporary test accounts and their 30 audit events were remo
 - Text intake only; no PDF/image OCR.
 - Synthetic vendor/PO data and a single shared demo workspace; no real business records or tenant isolation.
 - Public admin bootstrap requires a private runtime code; without it, all open registrations remain employees.
-- The hosted demo currently has no user accounts or bootstrap code. The owner must configure a new private runtime secret before creating an admin account.
+- No app is currently deployed. The D1 database remains preserved. If the Worker is redeployed, open registrations are employee-only until the owner configures a new private runtime bootstrap secret.
 - No account recovery, SSO, production secrets rotation, payments, or ledger posting.
 - Model outputs can be wrong; deterministic checks catch defined discrepancies, but do not replace a human reviewer.

@@ -2,11 +2,11 @@
 
 LedgerFlow is a review-first invoice workflow for a small finance team. A server-side model extracts fields from synthetic invoice text, Cloudflare D1 supplies the vendor and purchase-order records, deterministic rules check the facts, and an authorized human records the outcome. Payments and ledger writes are not connected.
 
-**Live demo:** [ledgerflow-niat-20261208.laxmideepakc.workers.dev](https://ledgerflow-niat-20261208.laxmideepakc.workers.dev)
+**Hosted app:** No app is currently deployed. The LedgerFlow Worker was removed at the user's request on 2026-12-08. The D1 database `ledgerflow-niat-20261208` remains preserved and was not changed.
 
 **Source repository:** [deepak-c04/niat-ledgerflow](https://github.com/deepak-c04/niat-ledgerflow)
 
-**Demo recording:** [4:01 narrated MP4](outputs/ledgerflow-demo.mp4), recorded against the deployed Worker
+**Demo recording:** [4:01 narrated MP4](outputs/ledgerflow-demo.mp4), recorded against the Worker before its removal
 
 ## Problem and solution
 
@@ -69,7 +69,7 @@ flowchart LR
 - When an account role changes, tokens carrying the previous role stop working and the user must sign in again.
 - `JWT_SECRET` must be supplied as a runtime secret, never in source or the browser. This demo has no organization-level data isolation and is not ready for real finance data.
 - `ADMIN_BOOTSTRAP_SECRET` is also runtime-only. A registration with that code can create an admin only when there is no active admin. Once the owner creates the first admin, remove the bootstrap secret; later open registrations remain employees.
-- At release, the hosted demo has no provisioned user accounts and no bootstrap secret. Open registration creates employees. The owner must set a new private bootstrap secret to create the first admin, then remove it.
+- Before Worker removal, the hosted demo had no provisioned user accounts and no bootstrap secret. If redeployed, open registration creates employees; the owner must set a new private bootstrap secret to create the first admin, then remove it.
 
 ## Local development
 
@@ -94,11 +94,13 @@ Wrangler’s local runtime does not provide Workers AI inference. Do not use the
 
 ## Deployment cost status and setup
 
-The app is live at the URL above. Cloudflare reports `standard` as both the account default and this Worker’s usage model. Cloudflare’s current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) says the Standard usage model is available to Workers Paid accounts, and the Workers Paid plan has a $5/month account minimum. The deployment’s no-cost status is **not verified**; possible paid plan or usage metering remains unresolved. The subscriptions API returned no entries, but that result does not establish that this account or Worker is on a free plan. No billing, plan, or usage-model changes were made.
+The Worker was removed at the user's request on 2026-12-08; no app is currently deployed. The D1 database `ledgerflow-niat-20261208` remains preserved and was not changed or deleted. Before removal, Cloudflare reported `standard` as both the account default and the Worker’s usage model. Cloudflare’s current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) says the Standard usage model is available to Workers Paid accounts, and the Workers Paid plan has a $5/month account minimum. No-cost status was **not verified**; possible paid plan or usage metering remained unresolved. The subscriptions API returned no entries, but that result did not establish a free plan. No billing, plan, or usage-model changes were made.
 
 The [D1 free allocation](https://developers.cloudflare.com/d1/platform/pricing/) and [Workers Free limits](https://developers.cloudflare.com/workers/platform/limits/) are separate; they do not settle this Worker’s billing status. Confirm the Cloudflare account plan and billing in the dashboard before assuming this deployment is free or continuing it for a no-cost requirement.
 
-For a new deployment, first verify the intended account’s plan and billing. The current hosted Worker’s no-cost status has not been cleared. If the target account is confirmed suitable, the general setup is:
+For a future deployment, first verify the intended account’s plan and billing. The previous Worker’s no-cost status was not cleared. The existing D1 is preserved; inspect and reuse it where appropriate instead of creating a duplicate. Only deploy after the account’s cost status is confirmed and approved.
+
+If setting up a separate environment after those checks, the general steps are:
 
 1. Authenticate Wrangler with the intended Cloudflare account and verify its Workers plan in the dashboard.
 2. Create the D1 database named `ledgerflow-niat-20261208`, then place its ID in `wrangler.jsonc`.
@@ -108,7 +110,7 @@ For a new deployment, first verify the intended account’s plan and billing. Th
 6. Register the first admin with the bootstrap code. Signups without it become employees; there are no default credentials.
 7. Remove the one-time bootstrap code with `npx wrangler secret delete ADMIN_BOOTSTRAP_SECRET`. Existing admins remain active and can manage later roles.
 
-For the hosted demo, the private bootstrap value is not included in the repository or recording. If no active admin exists, the project owner must set a fresh `ADMIN_BOOTSTRAP_SECRET` with Wrangler and enter it once during registration; after an admin is created, remove that secret. Until then, open registrations can only create employee accounts.
+For any future hosted deployment, the private bootstrap value must not be included in the repository or recording. If no active admin exists, the project owner must set a fresh `ADMIN_BOOTSTRAP_SECRET` with Wrangler and enter it once during registration; after an admin is created, remove that secret. Until then, open registrations can only create employee accounts.
 
 Do not approve a paid plan, add credits, change billing, or switch usage models as part of this setup without explicit owner review.
 
@@ -116,7 +118,7 @@ Do not approve a paid plan, add credits, change billing, or switch usage models 
 
 Evidence collected for this build is recorded in [SUBMISSION.md](SUBMISSION.md). That file distinguishes automated tests, local Worker/D1 smoke checks, remote deployment checks, and live model inference.
 
-The current hosted Worker health check reports auth and AI configured, with admin bootstrap disabled. Its D1 database contains the four bundled synthetic invoices reset to pending, three synthetic vendors and POs, and no demo users or audit events. The daily AI usage counter is retained.
+The Worker no longer exists and no app is currently deployed. Before removal, the last reported D1 state was four bundled synthetic invoices (all pending), three synthetic vendors, three purchase orders, no demo users, and no audit events; the database was preserved when the Worker was removed.
 
 ## Reuse and attribution
 
