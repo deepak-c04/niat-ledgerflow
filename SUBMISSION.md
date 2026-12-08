@@ -4,7 +4,9 @@
 **Date:** 2026-12-08<br />
 **Current deployment:** none. The former Worker was removed at the user's request; its Cloudflare D1 database remains preserved and unchanged. This branch adds an un-deployed Vercel/Neon adapter.<br />
 **Public repository:** [github.com/deepak-c04/niat-ledgerflow](https://github.com/deepak-c04/niat-ledgerflow)<br />
-**Historical demo recording:** [4:01 narrated MP4](outputs/ledgerflow-demo.mp4), recorded before the Worker was removed. It does not show this branch's new near-duplicate review behavior. Use the local judge path below for the current branch.
+**Current UI walkthrough:** [3:06 narrated MP4](outputs/ledgerflow-ui-demo.mp4), captured from the actual rendered LedgerFlow page with Playwright at 1280×720. It shows synthetic intake, local Qwen extraction, near-duplicate evidence, manager approval and audit, then an exact replay of new invoice `bd3c785e-0a5d-4223-9963-a0052c886574` returning HTTP 409 with one approval audit event. It uses local Ollama and in-memory SQLite with loopback requests only; it is not a hosted demo. See [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for timecodes.
+**Supporting visual overview:** [five-card explainer MP4](outputs/ledgerflow-supporting-explainer.mp4). This presentation-style summary is not product UI or live-inference evidence.
+**Historical Worker recording:** [4:01 narrated MP4](outputs/ledgerflow-demo.mp4), recorded before the Worker was removed. It does not show this branch's near-duplicate behavior.
 
 ## Problem statement
 
@@ -45,7 +47,7 @@ flowchart LR
 
 ## Hosted AI privacy scope
 
-The official [Vercel model page](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free) currently marks the exact model Free and says NVIDIA logs prompts and outputs for product improvement, prohibits personal/confidential/sensitive data, and classifies it as trial-only, not for production/business-critical use. The provider has no ZDR availability; no ZDR option is set. The hosted UI discloses this before sign-in and in the workspace. Backend checks allow only the exact built-in synthetic invoice IDs and source text; custom intake is rejected and other records cannot be analyzed. Local unit tests use fake dependencies. No live AI request has been sent, and the current free listing or operational route has not been live-tested.
+The official [Vercel model page](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free) currently marks the exact model Free and says NVIDIA logs prompts and outputs for product improvement, prohibits personal/confidential/sensitive data, and classifies it as trial-only, not for production/business-critical use. The provider has no ZDR availability; no ZDR option is set. The hosted UI discloses this before sign-in and in the workspace. Backend checks allow only the exact built-in synthetic invoice IDs and source text; custom intake is rejected and other records cannot be analyzed. Local unit tests use fake dependencies. No hosted AI request has been sent and the route has not been live-tested; the recorded walkthrough uses local Ollama only.
 
 ## Current hosted status and setup manifest
 
@@ -78,13 +80,15 @@ LedgerFlow turns synthetic invoices into a reviewable decision packet. A server-
 
 ### Three-minute reliable demo path
 
-This rehearsed path is local and synthetic. It does not contact a model, database, or hosted service. The recorded MP4 above predates the Worker removal and does not demonstrate this branch's new duplicate logic.
+The [3:06 narrated recording](outputs/ledgerflow-ui-demo.mp4) demonstrates the current app UI on synthetic data. It runs local `qwen3.5:9b` through Ollama, the real API handler, and in-memory SQLite. It makes no external or hosted inference calls. The timecoded interaction is in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 
-1. **0:00–0:25 — Scope.** State that there is no hosted app and that the current demonstration is local, synthetic, and offline. Point to the hosted status and synthetic-only disclosure.
-2. **0:25–1:20 — Exception evidence.** Run `npm run demo:rehearsal`. Show the normalized vendor match, one-digit invoice-number difference, one-day date difference, matching currency/total, `near_duplicate_invoice`, field comparisons, human-review reason, escalated route, and `paymentAction: none`.
-3. **1:20–2:25 — Adversarial and workflow controls.** Run `npm test -- --reporter=verbose`. Highlight prompt injection, extraction retry, approval metadata ignored, rejected-invoice duplicate history, employee denial, manager reason/audit, cached analysis, and concurrent analysis/decision tests. These tests use in-memory fakes.
-4. **2:25–2:50 — Build evidence.** Run `npm run typecheck` and `npm run build`. Explain that the build emits the static client bundle; no live Vercel function is built or deployed here.
-5. **2:50–3:00 — Close.** “A duplicate signal asks a person to compare documents. AI explains extracted evidence; deterministic policy and the reviewer control the outcome. No payment is made.”
+1. **0:00–0:18 — Scope.** State that there is no hosted app; point to the synthetic-data notice.
+2. **0:18–0:38 — Intake.** Sign in as an employee, open the dashboard, and submit the synthetic Oak & Ember invoice. The API returns 201 and generates a new ID.
+3. **0:38–1:05 — Tools and extraction.** Show the local Qwen fields and visible trace for vendor/PO database reads and deterministic checks.
+4. **1:05–1:22 — Duplicate evidence.** Compare vendor, invoice number, issue date, currency, and total against the synthetic prior record; show the human-review reason and manager route.
+5. **1:22–1:46 — Approval.** Show the employee role gate, then manager review with a required reason and the recorded outcome.
+6. **1:46–2:24 — Audit and replay.** Show the actor, reason, and ID. Resubmitting the same decision for `bd3c785e-0a5d-4223-9963-a0052c886574` returns 409 and leaves exactly one approval audit row.
+7. **2:24–3:06 — Honest status.** Close with the source revision, test count, local-only inference and storage, preserved D1, and no-payment disclosure.
 
 ### Three evidence-backed differentiators
 
@@ -96,23 +100,25 @@ This rehearsed path is local and synthetic. It does not contact a model, databas
 
 **“How do you avoid rejecting legitimate repeat invoices?”** A possible duplicate is a high-severity review flag, not an automatic rejection. The matcher normalizes vendor and invoice identifiers and requires corroborating date/amount signals for near matches; the UI exposes the comparison. The test matrix covers four constructed positive patterns and two controls only. Real-world false-positive and recall rates have not been measured.
 
-**“Can a prompt or model approve and pay an invoice?”** No. The parser drops model-suggested decisions, deterministic code assigns the route, backend role checks protect the decision endpoint, manager decisions require an audit reason, and no payment endpoint exists. This branch has not made a live model request or been deployed.
+**“Can a prompt or model approve and pay an invoice?”** No. The parser drops model-suggested decisions, deterministic code assigns the route, backend role checks protect the decision endpoint, manager decisions require an audit reason, and no payment endpoint exists. The recording uses local Qwen only; no hosted model request was made and the app is not deployed.
 
 ## Automated verification
 
-- `npm test -- --reporter=verbose` — **passed: 30 tests across 4 files**. Includes normalized exact and near-duplicate cases with negative controls; field evidence for amount/date/PO differences; model approval metadata rejection; prompt-injection boundary; one transient extraction retry with no fallback; rejected-invoice duplicate history; employee denial; manager reason and audit; cached results; concurrent analysis claim and reviewer-decision races; role/bootstrap, quota, synthetic-only, Neon migration, missing-secret/offline, and sanitized-error coverage.
+- `npm test -- --reporter=verbose` — **passed: 34 tests across 4 files**. Includes normalized exact and near-duplicate cases with negative controls; field evidence for amount/date/PO differences; model approval metadata rejection; prompt-injection boundary; one transient extraction retry with no fallback; rejected-invoice duplicate history; employee denial; manager reason and audit; cached results; concurrent analysis claim and reviewer-decision races; role/bootstrap, quota, synthetic-only, Neon migration, missing-secret/offline, and sanitized-error coverage.
 - `npm run typecheck` — **passed** (`tsc --noEmit`).
 - `npm run build` — **passed** (Vite emitted the static client bundle). This does not build or deploy a live Vercel function.
-- `npm run demo:rehearsal` — **passed**. The deterministic synthetic case reported `near_duplicate_invoice`, four field comparisons, manager review required, `route: escalated`, and `paymentAction: none`; the script identifies itself as offline with no AI inference.
+- `npm run demo:rehearsal` — **passed**. The deterministic synthetic case reported `near_duplicate_invoice`, five field comparisons, manager review required, `route: escalated`, and `paymentAction: none`; the script identifies itself as offline with no AI inference.
 - `git diff --check` — **passed**.
 - Duplicate fixture evidence is bounded: four authored positive patterns (normalized exact, one-character change, adjacent transposition, same date/amount) and two negative controls. These tests do not establish a real-world error rate.
-- `.dev.vars` remains ignored by Git; the historical MP4 remains unchanged. No secrets, network calls, Cloudflare CLI, migrations, remote D1 query, Vercel CLI, Neon connection, or live AI request were used for these checks.
+- Playwright page-level UI recording — **passed on a fresh local database**: new invoice `bd3c785e-0a5d-4223-9963-a0052c886574` returned intake 201, analysis 200, and manager decision 200; replay of that same ID returned 409 and showed one approval audit event. UI assertions confirmed a one-digit invoice-number near match, issue dates `2026-11-04` versus `2026-11-03` labeled `near`, and matching vendor, currency, and total. Local Ollama `qwen3.5:9b` and in-memory SQLite were used; the capture observed no non-loopback requests.
+- `outputs/ledgerflow-ui-demo.mp4` — **passed media review**: 185.94576 seconds, 1280×720 H.264/AAC, full decode passed, and fresh start/middle/end plus field, decision, audit, and replay frames were inspected. A preliminary capture attempt stopped before intake because of an overly strict dashboard text locator; after replacing it with the dashboard stat-card selector and restarting from a fresh database, the complete workflow passed.
+- `.dev.vars` remains ignored by Git; the historical Worker MP4 remains unchanged. Automated tests use fakes and make no external calls. The separate browser capture used only loopback HTTP and local Ollama; no Cloudflare CLI, migration, remote D1 query, Vercel CLI, Neon connection, or hosted AI request was used.
 
 These checks use in-memory/fake dependencies where an API or database is needed. They verify the local adapter logic and static client, not hosted integration or live inference.
 
 ## Limitations
 
-- No Vercel or Neon resource, deployment URL, live inference, or runtime integration test exists yet.
+- No Vercel or Neon resource, deployment URL, hosted inference, or hosted runtime integration test exists yet.
 - Hosted model is a logged, trial-only route; only built-in synthetic samples are allowed.
 - The hosted DB must be a separate Neon database; the preserved D1 is not adapted or altered.
 - No PDF/image OCR, tenant isolation, SSO, recovery flow, payment, or ledger posting.
