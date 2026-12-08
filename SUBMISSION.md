@@ -57,7 +57,7 @@ The requested GitHub foundations were verified on 2026-12-08. [Docling’s repos
 
 ## Setup
 
-See [README.md](README.md) for prerequisites, local setup, secret handling, migrations, and free-tier deployment. No password, JWT secret, API token, or account credential is included in the repository.
+See [README.md](README.md) for prerequisites, local setup, secret handling, migrations, and deployment cost status. No password, JWT secret, API token, or account credential is included in the repository.
 
 ## Automated checks and actual evidence
 
@@ -75,6 +75,8 @@ The initial implementation checks on 2026-12-08 produced:
 ## Deployment and live verification
 
 Deployment URL: https://ledgerflow-niat-20261208.laxmideepakc.workers.dev
+
+**Cost status:** The Worker remains live. Cloudflare reports `standard` for both the account default and the deployed Worker’s usage model. Current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) says Standard is available to Workers Paid accounts, whose minimum is $5/month per account. The subscriptions API returned no entries, which is inconclusive; no-cost deployment is **not verified**, and possible paid metering remains unresolved. No billing, plan, usage-model, or deployment changes were made for this review.
 
 Full live verification on Worker version `c50814d7-085c-403c-b46f-47f3ab20055e`: health and auth; synthetic Oak & Ember and BluePeak extraction/explanation; deterministic total and bank-suffix flags; D1-backed duplicate escalation; first-admin bootstrap; employee registration and authorization denial; manager promotion; stale-token rejection; required decision reason; and a persisted audit event. The manager approved a clean invoice and requested information on an exception. No payment action exists.
 

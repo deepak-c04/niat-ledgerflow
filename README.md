@@ -58,7 +58,7 @@ flowchart LR
 - The Worker parses a JSON object into a fixed field set; missing or malformed values become null and are sent through validation.
 - Low confidence is a review signal. The AI never approves, rejects, changes a vendor record, or initiates payment.
 - Transient extraction errors retry once. Quota, billing, and permission failures do not retry. An unavailable exception-explanation call falls back to a labeled deterministic summary.
-- A Worker-side cap limits the app to 20 model calls per UTC day. Cloudflare Workers AI has a separate daily free allocation; on Workers Free, operations beyond the included allocation fail until reset. The app does not upgrade plans or add credits. See [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) and the [model page](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/).
+- A Worker-side cap limits the app to 20 model calls per UTC day. Workers AI has its own free allocation and pricing rules; that allocation does not establish whether the Worker itself is running under a free plan. See [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) and the [model page](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/).
 
 ## Authentication and roles
 
@@ -92,11 +92,15 @@ npx wrangler dev --local
 
 Wrangler’s local runtime does not provide Workers AI inference. Do not use the local `AI` binding for inference checks; the live Worker uses the configured Cloudflare binding.
 
-## Free-tier deployment
+## Deployment cost status and setup
 
-The checked-in configuration binds only Workers Static Assets, D1, and Workers AI. Cloudflare’s current [D1 free plan](https://developers.cloudflare.com/d1/platform/pricing/) includes daily read/write and storage limits; [Workers Free limits](https://developers.cloudflare.com/workers/platform/limits/) apply to requests and CPU. Do not upgrade to a paid plan or enable prepaid credits for this project.
+The app is live at the URL above. Cloudflare reports `standard` as both the account default and this Worker’s usage model. Cloudflare’s current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) says the Standard usage model is available to Workers Paid accounts, and the Workers Paid plan has a $5/month account minimum. The deployment’s no-cost status is **not verified**; possible paid plan or usage metering remains unresolved. The subscriptions API returned no entries, but that result does not establish that this account or Worker is on a free plan. No billing, plan, or usage-model changes were made.
 
-1. Authenticate Wrangler with the intended Cloudflare account and confirm that Workers Free is active.
+The [D1 free allocation](https://developers.cloudflare.com/d1/platform/pricing/) and [Workers Free limits](https://developers.cloudflare.com/workers/platform/limits/) are separate; they do not settle this Worker’s billing status. Confirm the Cloudflare account plan and billing in the dashboard before assuming this deployment is free or continuing it for a no-cost requirement.
+
+For a new deployment, first verify the intended account’s plan and billing. The current hosted Worker’s no-cost status has not been cleared. If the target account is confirmed suitable, the general setup is:
+
+1. Authenticate Wrangler with the intended Cloudflare account and verify its Workers plan in the dashboard.
 2. Create the D1 database named `ledgerflow-niat-20261208`, then place its ID in `wrangler.jsonc`.
 3. Apply the migration: `npx wrangler d1 migrations apply ledgerflow-niat-20261208 --remote`.
 4. Set runtime secrets with `npx wrangler secret put JWT_SECRET` and `npx wrangler secret put ADMIN_BOOTSTRAP_SECRET`. Generate distinct values of at least 32 characters; do not commit or share them.
@@ -106,7 +110,7 @@ The checked-in configuration binds only Workers Static Assets, D1, and Workers A
 
 For the hosted demo, the private bootstrap value is not included in the repository or recording. If no active admin exists, the project owner must set a fresh `ADMIN_BOOTSTRAP_SECRET` with Wrangler and enter it once during registration; after an admin is created, remove that secret. Until then, open registrations can only create employee accounts.
 
-If Wrangler asks to enable a paid product, add credits, or change billing, stop. This repository does not need those changes.
+Do not approve a paid plan, add credits, change billing, or switch usage models as part of this setup without explicit owner review.
 
 ## Test and deployment evidence
 
